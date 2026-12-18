@@ -71,7 +71,7 @@ Deno.serve(async (req) => {
     const target = async () => {
       if (!id) bad('Usuário não informado.');
       const { data } = await admin.from('profiles').select('id,role,is_active,email,full_name').eq('id', id).maybeSingle();
-      if (!data) throw new HttpError(404, 'Usuário não encontrado.');
+      if (!data) throw new HttpError(400, 'Usuário não encontrado.');
       if (!actorPriv && PRIV.includes(data.role)) deny('Somente administrador/desenvolvedor gerencia esta conta.');
       return data;
     };

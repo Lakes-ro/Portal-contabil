@@ -470,7 +470,8 @@
   async function manage(body) {
     const { data, error } = await sbClient.functions.invoke('manage-user', { body });
     if (error) {
-      let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch { }
+      let m = error.message; const st = error.context?.status; try { const j = await error.context.json(); m = j.error || j.message || m; } catch { }
+      if (st === 404) m = 'not found';
       if (/Failed to send|FunctionsFetchError|not found|404/i.test(m)) m = 'Função manage-user não publicada. Rode: supabase functions deploy manage-user --no-verify-jwt';
       throw new Error(m);
     }
