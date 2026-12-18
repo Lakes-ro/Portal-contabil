@@ -14,8 +14,9 @@
   <title>ARF - Gestão Contábil</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config={theme:{extend:{colors:{brand:{950:'#071525',900:'#0B2035',800:'#0F2D4E',700:'#153D6B',600:'#1A4B7A',500:'#2060A0',400:'#3B82C4',200:'#93C5E8',100:'#DBEEFF',50:'#F0F7FF'}}}}}</script>
-  <script src="vendor/qrcode.min.js"></script>
-  <script src="vendor/supabase.js"></script>
+  <!-- Bibliotecas locais (vendor/); se a pasta não estiver publicada, cai para o CDN com versão fixa -->
+  <script src="vendor/qrcode.min.js" onerror="document.write('<script src=&quot;https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js&quot;><\/script>')"></script>
+  <script src="vendor/supabase.js" onerror="document.write('<script src=&quot;https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js&quot;><\/script>')"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
     *{font-family:'Inter',system-ui,sans-serif}
@@ -79,9 +80,9 @@
   </div>
   <div class="slide-up" style="background:rgba(255,255,255,.96);border-radius:1.25rem;box-shadow:0 30px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.1);width:100%;max-width:380px;padding:2.25rem;position:relative">
     <div style="text-align:center;margin-bottom:2rem">
-      <div style="width:60px;height:60px;background:#0F2D4E;border-radius:1rem;display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;font-weight:900;margin:0 auto 1rem;box-shadow:0 8px 20px rgba(15,45,78,.5)">ARF</div>
-      <h1 style="font-size:1.25rem;font-weight:900;color:#0B2035;margin:0 0 .3rem">ARF Gestão Contábil</h1>
-      <p style="font-size:.8rem;color:#64748B;margin:0;line-height:1.5">Sistema de Gestão Contábil e Operacional</p>
+      <div style="width:60px;height:60px;background:#0F2D4E;border-radius:1rem;display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;font-weight:900;margin:0 auto 1rem;box-shadow:0 8px 20px rgba(15,45,78,.5)" id="brand-login-logo">ARF</div>
+      <h1 id="brand-login-name" style="font-size:1.25rem;font-weight:900;color:#0B2035;margin:0 0 .3rem">ARF Gestão Contábil</h1>
+      <p id="brand-login-sub" style="font-size:.8rem;color:#64748B;margin:0;line-height:1.5">Sistema de Gestão Contábil e Operacional</p>
     </div>
     <form id="login-form" onsubmit="Auth.handleLogin(event)">
       <div style="margin-bottom:1.1rem">
@@ -103,14 +104,14 @@
         <span id="login-btn-text">Entrar no Sistema</span>
       </button>
     </form>
-    <div style="margin-top:1.25rem;padding-top:1.1rem;border-top:1px solid #F1F5F9;text-align:center">
-      <button onclick="Auth.enterDemoMode()"
+    <div id="demo-wrap" style="margin-top:1.25rem;padding-top:1.1rem;border-top:1px solid #F1F5F9;text-align:center">
+      <button id="demo-btn" onclick="Auth.enterDemoMode()"
               style="background:none;border:none;font-size:.75rem;color:#94A3B8;cursor:pointer;text-decoration:underline;text-underline-offset:3px;font-family:inherit;transition:color .15s"
               onmouseover="this.style.color='#0F2D4E'" onmouseout="this.style.color='#94A3B8'">
         Entrar no modo demonstração
       </button>
     </div>
-    <p style="text-align:center;font-size:.68rem;color:#CBD5E1;margin-top:.75rem">ARF - v1.2.4</p>
+    <p style="text-align:center;font-size:.68rem;color:#CBD5E1;margin-top:.75rem">v1.7.1</p>
   </div>
 </div>
 
@@ -138,8 +139,8 @@
   <!-- SIDEBAR -->
   <aside id="sidebar" class="w-64 bg-brand-800 text-white flex flex-col flex-shrink-0 h-screen overflow-hidden" style="min-width:256px">
     <div class="px-5 py-4 border-b border-white/10 flex items-center gap-3">
-      <div class="w-9 h-9 bg-white/15 rounded-lg flex items-center justify-center font-black text-xs select-none">ARF</div>
-      <div class="min-w-0"><p class="font-bold text-sm leading-tight">ARF</p><p class="text-xs text-brand-200 truncate">Gestão Contábil</p></div>
+      <div class="w-9 h-9 bg-white/15 rounded-lg flex items-center justify-center font-black text-xs select-none" id="brand-side-logo">ARF</div>
+      <div class="min-w-0"><p id="brand-side-name" class="font-bold text-sm leading-tight">ARF</p><p id="brand-side-sub" class="text-xs text-brand-200 truncate">Gestão Contábil</p></div>
     </div>
     <div id="sidebar-user" class="px-5 py-3 border-b border-white/10">
       <div class="flex items-center gap-3">
@@ -167,6 +168,7 @@
         </button>
         <div id="sec-routine" class="ml-2 space-y-0.5">
           <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="notas-fiscais" onclick="App.navigate('notas-fiscais');return false;"><span>🧾</span><span class="flex-1">Notas Fiscais</span><span id="badge-nf" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-900">0</span></a>
+          <a href="#" class="nav-item hidden flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="conferencia" data-perm-any="canCheckNotes,canViewAllNotes" onclick="App.navigate('conferencia');return false;"><span>✔</span><span class="flex-1">Conferência</span><span id="badge-conf" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-400 text-emerald-900">0</span></a>
           <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="pendencias" onclick="App.navigate('pendencias');return false;"><span>💬</span><span class="flex-1">Pendências</span><span id="badge-pend" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-400 text-white">0</span></a>
           <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="pix" onclick="App.navigate('pix');return false;"><span>🏦</span><span>Pix e Pagamentos</span></a>
         </div>
@@ -197,7 +199,10 @@
           <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="projetos" onclick="App.navigate('projetos');return false;"><span>📁</span><span>Lojas</span></a>
           <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="imobilizado" data-perm="canViewReports" onclick="App.navigate('imobilizado');return false;"><span>🏭</span><span>Imobilizado</span></a>
           <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="contas-bancarias" data-perm="canManageBanks" onclick="App.navigate('contas-bancarias');return false;"><span>🏛️</span><span>Contas Bancárias</span></a>
-          <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="usuarios" data-perm="canManageUsers" onclick="App.navigate('usuarios');return false;"><span>👥</span><span>Usuários e Papéis</span></a>
+          <a href="#" class="nav-item hidden flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="usuarios" data-perm-any="canManageUsers,canCrudUsers" onclick="App.navigate('usuarios');return false;"><span>👥</span><span>Usuários e Papéis</span></a>
+          <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="setores" data-perm="canManageSectors" onclick="App.navigate('setores');return false;"><span>🏢</span><span>Setores</span></a>
+          <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="papeis" data-perm="canManageUsers" onclick="App.navigate('papeis');return false;"><span>🛡️</span><span>Papéis e Permissões</span></a>
+          <a href="#" class="nav-item flex items-center gap-2 px-3 py-2 text-sm text-brand-100 rounded-lg" data-module="personalizacao" data-perm="canManageUsers" onclick="App.navigate('personalizacao');return false;"><span>🎨</span><span>Personalização</span></a>
         </div>
       </div>
     </nav>
@@ -218,7 +223,7 @@
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
       <div class="flex-1 flex items-center gap-2 text-sm min-w-0">
-        <span class="font-bold text-brand-800 hidden sm:block">ARF</span>
+        <span id="brand-top-name" class="font-bold text-brand-800 hidden sm:block">ARF</span>
         <span class="text-slate-400 hidden sm:block">›</span>
         <span id="breadcrumb-current" class="text-slate-600 font-medium truncate">Dashboard</span>
       </div>
@@ -259,5 +264,14 @@
 
 <script src="app.js"></script>
 <script src="info.js"></script>
+<script src="extras.js"></script>
+<script>
+/* Diagnóstico: avisa se o extras.js não carregou ou falhou (cache antigo / arquivo não enviado) */
+(function(){
+  function warn(msg){try{var d=document.createElement('div');d.id='extras-warn';d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#B91C1C;color:#fff;font:13px/1.4 system-ui,sans-serif;padding:10px 14px;text-align:center';d.innerHTML=msg+' <button onclick="(async()=>{try{for(const k of await caches.keys())await caches.delete(k);for(const r of await navigator.serviceWorker.getRegistrations())await r.unregister();}catch(e){}location.reload(true)})()" style="margin-left:8px;background:#fff;color:#B91C1C;border:0;border-radius:6px;padding:4px 10px;font-weight:700;cursor:pointer">Limpar cache e recarregar</button>';document.body.appendChild(d);}catch(e){}}
+  window.addEventListener('error',function(e){if(e&&e.filename&&/extras\.js/.test(e.filename)&&!document.getElementById('extras-warn'))warn('⚠️ Erro no extras.js: '+(e.message||'desconhecido')+'.');});
+  window.addEventListener('load',function(){setTimeout(function(){if(!window.ARF_EXTRAS&&!document.getElementById('extras-warn'))warn('⚠️ extras.js não carregou (usuários/e-mail/senha/permissões dependem dele). Envie o arquivo ao GitHub e limpe o cache.');},600);});
+})();
+</script>
 </body>
 </html>
