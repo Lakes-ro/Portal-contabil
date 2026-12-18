@@ -1,6 +1,9 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-18 · app **1.7.2** · cache do SW `arf-v1.7.2` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-18 · app **1.7.3** · cache do SW `arf-v1.7.3` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## 2-R. Rodada 1.7.3 (2026-12-18) — Mapa das Lojas (RJ)
+Novo **`mapa.js`** (carregado depois do `extras.js`; `app.js` intocado) cria a tela **🗺️ Mapa das Lojas** (menu, abaixo de Lojas; botão "Ver no mapa" na tela Lojas). Mostra **`mapa-rj.svg`**: estado do RJ com limites municipais (IBGE via tbrugz/geodata-br, simplificados), 6 lojas em 5 cidades (Campos 2, Macaé, Itaboraí, São Gonçalo, Niterói) e quadro de detalhe para Niterói/SG/Itaboraí. Clicar num marcador ou cidade lista as lojas cadastradas cujo nome contém a cidade (sem acento), com notas e gasto. O SVG é editável no **Inkscape**: manter os ids `loja-<cidade>`, `loja-<cidade>-detalhe` e `mun-<cidade>`. Para regerar do zero: `tools/gerar-mapa-rj.py` (precisa de shapely e do GeoJSON `geojs-33-mun.json`). SW `arf-v1.7.3` com `mapa.js`/`mapa-rj.svg`.
 
 ## 2-Q. Rodada 1.7.2 (2026-12-18) — GitHub sincronizado e sistema montado sobre o app.js do repositório
 **Situação encontrada:** o GitHub (Lakes-ro/Portal-contabil) tinha só a 1.2.4: sem `extras.js`, sem `supabase/`, e com `icons/` e `vendor/` dentro de `icons-vendor/` (404 no Supabase JS e nos ícones). O `app.js` 1.4.0 e os SQL `-2…-6` não estavam disponíveis.
