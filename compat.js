@@ -174,7 +174,7 @@ const DEFAULT_ROLES = (() => {
       let role;
       if (key) role = { ...RBAC.roles.find(x => x.key === key), label, description };
       else {
-        const slug = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'papel';
+        const slug = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 26) || 'papel';
         let k = slug, i = 2; while (RBAC.roles.some(x => x.key === k) || ['demo'].includes(k)) k = slug + '_' + i++;
         role = { key: k, label, description, is_system: false, permissions: {} };
       }

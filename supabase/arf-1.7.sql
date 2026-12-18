@@ -1,223 +1,115 @@
 -- =====================================================================
 -- ARF Gestão Contábil · supabase/arf-1.7.sql  (app 1.7.2)
--- Rode no Supabase → SQL Editor (projeto wssgkqonuxgupxuyxtyv). Pode rodar de novo: é idempotente.
--- Substitui os antigos hardening-arf-3 … -6 (papéis, personalização, setores, conferência,
--- permissões extras). Não apaga dados.
+-- Ajustado ao banco real (projeto wssgkqonuxgupxuyxtyv) em 2026-12-18, que já tinha:
+-- roles, app_settings, profiles.extra_perms, has_perm(), profiles_guard v4, roles_guard,
+-- extra_perms_check(), nf_guard. Faltava o equivalente ao antigo hardening-arf-5.
+-- Idempotente: pode rodar de novo no SQL Editor. Não apaga dados.
 --
---  1. roles ............ papéis e permissões editáveis (tela Papéis e Permissões)
---  2. app_settings ..... personalização (nome, logo, cor, menus)
---  3. sectors .......... setores (Compras, Financeiro…)
---  4. profiles ......... sector_id, extra_perms, papéis dinâmicos, guarda contra auto-promoção
---  5. notes_fiscal ..... setor, solicitante e conferência ("Lançada") + RPCs
---  6. políticas extras . para os papéis novos (compras, tesoureiro assistente…) enxergarem o necessário
+--  1. papéis novos (desenvolvedor, compras, tesoureiro assistente) + canCheckNotes
+--  2. roles_guard aceita as permissões novas; desenvolvedor = administrador
+--  3. is_admin() e has_role_arf() tratam desenvolvedor como administrador
+--  4. sectors (setores) + profiles.sector_id
+--  5. notes_fiscal: setor, solicitante e conferência ("Lançada") + RPCs
+--  6. nf_select também para quem confere, aprova ou pediu a nota
 -- =====================================================================
 
--- ─────────────────────────── 1. PAPÉIS ───────────────────────────────
-create table if not exists public.roles (
-  key         text primary key,
-  label       text not null,
-  description text,
-  is_system   boolean not null default false,
-  permissions jsonb   not null default '{}'::jsonb,
-  created_at  timestamptz not null default now(),
-  updated_at  timestamptz not null default now()
-);
-alter table public.roles add column if not exists label       text;
-alter table public.roles add column if not exists description text;
-alter table public.roles add column if not exists is_system   boolean not null default false;
-alter table public.roles add column if not exists permissions jsonb   not null default '{}'::jsonb;
-alter table public.roles add column if not exists created_at  timestamptz not null default now();
-alter table public.roles add column if not exists updated_at  timestamptz not null default now();
-create unique index if not exists roles_key_uq on public.roles (key);
-
+-- ─────────────── 1. PAPÉIS NOVOS ───────────────
 insert into public.roles (key, label, description, is_system, permissions) values
- ('admin','Administrador','Acesso total. Gerencia usuários, papéis e personalização.',true,'{}'),
- ('desenvolvedor','Desenvolvedor','Acesso total e personalização do sistema. Equivalente ao Administrador.',true,'{}'),
- ('tesoureiro','Tesoureiro','Aprova notas, gera Pix e cuida das contas.',true,
-   '{"canApprove":true,"canCreateNote":true,"canViewAllNotes":true,"canViewReports":true,"canManageBanks":true,"canManageStores":true,"canSendPend":true,"canManageAssets":true,"canCheckNotes":true}'),
- ('contador','Contador','Lança e confere notas, relatórios e imobilizado.',true,
-   '{"canCreateNote":true,"canViewAllNotes":true,"canViewReports":true,"canManageStores":true,"canSendPend":true,"canManageAssets":true,"canUseCnpj":true,"canCheckNotes":true}'),
- ('dp','Depto. Pessoal','Relatórios e pendências.',true,'{"canViewReports":true,"canSendPend":true}'),
- ('caixa','Caixa','Lança notas.',true,'{"canCreateNote":true}'),
+ ('desenvolvedor','Desenvolvedor','Acesso total e personalização do sistema. Equivalente ao Administrador.',true,
+   '{"canCreateNote":true,"canApprove":true,"canViewAllNotes":true,"canManageBanks":true,"canManageStores":true,"canViewReports":true,"canSendPend":true,"canManageAssets":true,"canUseCnpj":true,"canDelete":true,"canCheckNotes":true,"canManageSectors":true,"canCrudUsers":true,"canManageUsers":true}'),
  ('compras','Compras','Lança notas informando setor e solicitante.',false,'{"canCreateNote":true,"canSendPend":true}'),
  ('tesoureiro_assistente','Tesoureiro Assistente','Acompanha as notas e o andamento da conferência.',false,
    '{"canViewAllNotes":true,"canViewReports":true,"canSendPend":true}')
 on conflict (key) do nothing;
 
--- ───────────────────── 2. PERSONALIZAÇÃO ─────────────────────────────
-create table if not exists public.app_settings (
-  key        text primary key,
-  value      jsonb not null default '{}'::jsonb,
-  updated_at timestamptz not null default now(),
-  updated_by uuid
-);
+-- tesoureiro e contador conferem notas; admin recebe as permissões novas
+update public.roles set permissions = permissions || '{"canCheckNotes":true}'::jsonb
+ where key in ('tesoureiro','contador') and not (permissions ? 'canCheckNotes');
+update public.roles set permissions = permissions || '{"canCheckNotes":true,"canManageSectors":true,"canCrudUsers":true}'::jsonb
+ where key = 'admin' and not (permissions ? 'canCrudUsers');
 
--- ─────────────────────────── 3. SETORES ──────────────────────────────
+-- ─────────────── 2. GUARDA DE PAPÉIS ───────────────
+create or replace function public.roles_guard() returns trigger
+language plpgsql security definer set search_path to 'public' as $$
+declare k text; v jsonb;
+  priv  text[] := array['admin','desenvolvedor'];
+  known text[] := array['canCreateNote','canApprove','canViewAllNotes','canManageBanks','canViewReports','canManageUsers',
+                        'canSendPend','canManageAssets','canUseCnpj','canManageStores','canDelete',
+                        'canCheckNotes','canManageSectors','canCrudUsers'];
+begin
+  if tg_op = 'DELETE' then
+    if auth.uid() is not null and old.is_system then raise exception 'Papéis do sistema não podem ser excluídos.' using errcode = '42501'; end if;
+    if exists (select 1 from public.profiles where role = old.key) then
+      raise exception 'Papel em uso por usuários. Mude o papel deles antes de excluir.' using errcode = '42501'; end if;
+    return old;
+  end if;
+  new.updated_at := now();
+  new.label := btrim(new.label);
+  if auth.uid() is null then return new; end if;                 -- manutenção (SQL Editor / service_role)
+  if tg_op = 'INSERT' then new.is_system := false; end if;
+  if tg_op = 'UPDATE' then
+    if new.key is distinct from old.key then raise exception 'A chave do papel é imutável.' using errcode = '42501'; end if;
+    if new.is_system is distinct from old.is_system then raise exception 'is_system é imutável.' using errcode = '42501'; end if;
+    if old.key = any(priv) and new.permissions is distinct from old.permissions then
+      raise exception 'As permissões do Administrador/Desenvolvedor não podem ser alteradas.' using errcode = '42501'; end if;
+  end if;
+  for k, v in select * from jsonb_each(new.permissions) loop
+    if not (k = any(known)) then raise exception 'Permissão desconhecida: %', k using errcode = '22023'; end if;
+    if jsonb_typeof(v) <> 'boolean' then raise exception 'Permissão % deve ser true/false.', k using errcode = '22023'; end if;
+  end loop;
+  if not (new.key = any(priv)) and coalesce((new.permissions->>'canManageUsers')::boolean, false) then
+    raise exception 'Somente Administrador/Desenvolvedor gerenciam papéis e personalização.' using errcode = '42501'; end if;
+  return new;
+end $$;
+
+-- ─────────────── 3. DESENVOLVEDOR = ADMINISTRADOR ───────────────
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path to 'public' as $$
+  select coalesce(public.current_role_arf() in ('admin','desenvolvedor'), false)
+$$;
+
+create or replace function public.has_role_arf(roles text[]) returns boolean
+language sql stable security definer set search_path to 'public' as $$
+  select coalesce(public.current_role_arf() = any(roles)
+                  or (public.current_role_arf() = 'desenvolvedor' and 'admin' = any(roles)), false)
+$$;
+
+-- ─────────────── 4. SETORES ───────────────
 create table if not exists public.sectors (
   id          uuid primary key default gen_random_uuid(),
-  name        text not null check (char_length(trim(name)) between 2 and 60),
-  code        text,
-  description text,
+  name        text not null check (char_length(btrim(name)) between 2 and 60),
+  code        text check (code is null or char_length(code) <= 20),
+  description text check (description is null or char_length(description) <= 200),
   is_active   boolean not null default true,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
-create unique index if not exists sectors_name_uq on public.sectors (lower(trim(name)));
+create unique index if not exists sectors_name_uq on public.sectors (lower(btrim(name)));
+alter table public.sectors enable row level security;
 
--- ─────────────────────── 4. PERFIS (profiles) ────────────────────────
-alter table public.profiles add column if not exists email       text;
-alter table public.profiles add column if not exists sector_id   uuid references public.sectors(id) on delete set null;
-alter table public.profiles add column if not exists extra_perms jsonb not null default '{}'::jsonb;
+drop policy if exists sectors_select on public.sectors;
+create policy sectors_select on public.sectors for select to authenticated using (public.is_active_user());
+drop policy if exists sectors_insert on public.sectors;
+create policy sectors_insert on public.sectors for insert to authenticated with check (public.has_perm('canManageSectors'));
+drop policy if exists sectors_update on public.sectors;
+create policy sectors_update on public.sectors for update to authenticated using (public.has_perm('canManageSectors')) with check (public.has_perm('canManageSectors'));
+drop policy if exists sectors_delete on public.sectors;
+create policy sectors_delete on public.sectors for delete to authenticated using (public.has_perm('canManageSectors'));
+grant select, insert, update, delete on public.sectors to authenticated;
 
--- Papéis passam a vir da tabela roles: remove CHECKs fixos em profiles.role (ex.: role in ('admin',…))
-do $$
-declare c record; t text;
-begin
-  for c in select con.conname from pg_constraint con
-           where con.conrelid = 'public.profiles'::regclass and con.contype = 'c'
-             and pg_get_constraintdef(con.oid) ilike '%role%'
-             and pg_get_constraintdef(con.oid) not ilike '%extra_perms%' loop
-    execute format('alter table public.profiles drop constraint %I', c.conname);
-    raise notice 'Removido CHECK fixo de papéis: %', c.conname;
-  end loop;
-  -- se role for ENUM, tenta virar text; se políticas impedirem, acrescenta os valores novos ao enum
-  select data_type into t from information_schema.columns where table_schema='public' and table_name='profiles' and column_name='role';
-  if t = 'USER-DEFINED' then
-    begin
-      alter table public.profiles alter column role type text using role::text;
-    exception when others then
-      declare en text;
-      begin
-        select udt_name into en from information_schema.columns where table_schema='public' and table_name='profiles' and column_name='role';
-        execute format('alter type public.%I add value if not exists %L', en, 'desenvolvedor');
-        execute format('alter type public.%I add value if not exists %L', en, 'compras');
-        execute format('alter type public.%I add value if not exists %L', en, 'tesoureiro_assistente');
-        raise notice 'profiles.role é ENUM (%): adicionados os papéis novos. Papéis personalizados exigem converter a coluna para text.', en;
-      end;
-    end;
-  end if;
-end $$;
-
--- ───────────────────── FUNÇÕES DE PERMISSÃO ──────────────────────────
--- (SECURITY DEFINER: leem profiles/roles sem cair na própria RLS)
-create or replace function public.my_role() returns text
-language sql stable security definer set search_path = public as $$
-  select p.role::text from public.profiles p where p.id = auth.uid() and coalesce(p.is_active, true)
-$$;
-
-create or replace function public.is_active_user() returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.profiles p where p.id = auth.uid() and coalesce(p.is_active, true))
-$$;
-
-create or replace function public.is_admin() returns boolean
-language sql stable security definer set search_path = public as $$
-  select coalesce(public.my_role() in ('admin','desenvolvedor'), false)
-$$;
-
-create or replace function public.has_perm(p text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select public.is_admin() or exists (
-    select 1 from public.profiles pr
-    left join public.roles r on r.key = pr.role::text
-    where pr.id = auth.uid() and coalesce(pr.is_active, true)
-      and p <> 'canManageUsers'
-      and (coalesce(r.permissions ->> p, 'false') = 'true' or coalesce(pr.extra_perms ->> p, 'false') = 'true')
-  )
-$$;
-
-create or replace function public.can_crud_users() returns boolean
-language sql stable security definer set search_path = public as $$
-  select public.has_perm('canCrudUsers')
-$$;
-
--- extra_perms: só chaves conhecidas, valores booleanos, nunca canManageUsers
-create or replace function public.extra_perms_check(e jsonb) returns boolean
-language sql immutable as $$
-  select jsonb_typeof(e) = 'object' and not exists (
-    select 1 from jsonb_each(e) kv
-    where kv.key not in ('canCreateNote','canApprove','canViewAllNotes','canManageBanks','canManageStores','canViewReports',
-                         'canSendPend','canManageAssets','canUseCnpj','canDelete','canCheckNotes','canManageSectors','canCrudUsers')
-       or jsonb_typeof(kv.value) <> 'boolean')
-$$;
 do $$ begin
-  if not exists (select 1 from pg_constraint where conname = 'profiles_extra_perms_ck') then
-    alter table public.profiles add constraint profiles_extra_perms_ck check (public.extra_perms_check(extra_perms));
+  if not exists (select 1 from pg_trigger where tgname = 'sectors_touch_trg') then
+    create trigger sectors_touch_trg before update on public.sectors for each row execute function public.fn_update_updated_at();
+  end if;
+  if not exists (select 1 from pg_trigger where tgname = 'audit_trg' and tgrelid = 'public.sectors'::regclass) then
+    create trigger audit_trg after insert or update or delete on public.sectors for each row execute function public.audit_trg();
   end if;
 end $$;
 
-grant execute on function public.my_role(), public.is_active_user(), public.is_admin(), public.has_perm(text), public.can_crud_users() to authenticated;
+-- profiles.sector_id (o profiles_guard já referencia essa coluna)
+alter table public.profiles add column if not exists sector_id uuid references public.sectors(id) on delete set null;
 
--- ───────────────────── GUARDAS (triggers) ────────────────────────────
--- Observação: auth.uid() é NULL no SQL Editor e na Edge Function (service_role) → guardas liberam.
-
--- roles: só admin/dev alteram; canManageUsers nunca vai para outro papel; papéis do sistema e em uso não são excluídos
-create or replace function public.roles_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if auth.uid() is not null and not public.is_admin() then
-    raise exception 'Somente Administrador ou Desenvolvedor altera papéis.' using errcode = '42501';
-  end if;
-  if tg_op = 'DELETE' then
-    if old.is_system then raise exception 'Papel do sistema não pode ser excluído.'; end if;
-    if exists (select 1 from public.profiles where role::text = old.key) then
-      raise exception 'Papel em uso por usuários. Mude o papel deles antes.';
-    end if;
-    return old;
-  end if;
-  if new.key !~ '^[a-z][a-z0-9_]{1,39}$' or new.key = 'demo' then raise exception 'Código de papel inválido.'; end if;
-  if jsonb_typeof(coalesce(new.permissions, '{}'::jsonb)) <> 'object' then raise exception 'Permissões inválidas.'; end if;
-  if new.key in ('admin','desenvolvedor') then
-    new.permissions := '{}'::jsonb;              -- têm tudo por definição (is_admin)
-  else
-    new.permissions := coalesce(new.permissions, '{}'::jsonb) - 'canManageUsers';
-  end if;
-  if tg_op = 'UPDATE' then
-    if new.key <> old.key then raise exception 'O código do papel não pode mudar.'; end if;
-    if auth.uid() is not null then new.is_system := old.is_system; end if;
-  elsif auth.uid() is not null then
-    new.is_system := false;
-  end if;
-  new.updated_at := now();
-  return new;
-end $$;
-drop trigger if exists roles_guard_trg on public.roles;
-create trigger roles_guard_trg before insert or update or delete on public.roles
-  for each row execute function public.roles_guard();
-
--- profiles: papel precisa existir; ninguém (fora admin/dev) muda papel, ativo, setor, e-mail ou extras pelo cliente
-create or replace function public.profiles_arf_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if new.role is not null and not exists (select 1 from public.roles where key = new.role::text) then
-    raise exception 'Papel inexistente: %', new.role;
-  end if;
-  if auth.uid() is null or public.is_admin() then return new; end if;
-  if tg_op = 'INSERT' then
-    new.extra_perms := '{}'::jsonb;
-    return new;
-  end if;
-  if new.role::text is distinct from old.role::text
-     or new.is_active   is distinct from old.is_active
-     or new.extra_perms is distinct from old.extra_perms
-     or new.sector_id   is distinct from old.sector_id
-     or new.email       is distinct from old.email then
-    raise exception 'Sem permissão para alterar papel, status, setor, e-mail ou permissões.' using errcode = '42501';
-  end if;
-  return new;
-end $$;
-drop trigger if exists profiles_arf_guard_trg on public.profiles;
-create trigger profiles_arf_guard_trg before insert or update on public.profiles
-  for each row execute function public.profiles_arf_guard();
-
--- app_settings: carimbo de quem alterou
-create or replace function public.app_settings_stamp() returns trigger
-language plpgsql as $$ begin new.updated_at := now(); new.updated_by := auth.uid(); return new; end $$;
-drop trigger if exists app_settings_stamp_trg on public.app_settings;
-create trigger app_settings_stamp_trg before insert or update on public.app_settings
-  for each row execute function public.app_settings_stamp();
-
--- ───────────────────── 5. NOTAS: ORIGEM E CONFERÊNCIA ────────────────
+-- ─────────────── 5. NOTAS: ORIGEM E CONFERÊNCIA ───────────────
 alter table public.notes_fiscal add column if not exists sector_id      uuid references public.sectors(id) on delete set null;
 alter table public.notes_fiscal add column if not exists requester_id   uuid references public.profiles(id) on delete set null;
 alter table public.notes_fiscal add column if not exists requester_name text;
@@ -230,12 +122,17 @@ do $$ begin
     alter table public.notes_fiscal add constraint notes_fiscal_launch_status_ck
       check (launch_status in ('a_lancar','em_analise','lancada','devolvida'));
   end if;
+  if not exists (select 1 from pg_constraint where conname = 'notes_fiscal_requester_name_ck') then
+    alter table public.notes_fiscal add constraint notes_fiscal_requester_name_ck
+      check (requester_name is null or char_length(requester_name) <= 120);
+  end if;
 end $$;
 create index if not exists notes_fiscal_launch_idx on public.notes_fiscal (launch_status);
+create index if not exists notes_fiscal_sector_idx on public.notes_fiscal (sector_id);
 
--- Conferência só muda pelas RPCs abaixo; nota nova sempre nasce "A lançar"
+-- conferência só muda pelas RPCs; nota nova sempre nasce "A lançar"
 create or replace function public.nf_launch_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path to 'public' as $$
 begin
   if auth.uid() is null or coalesce(current_setting('arf.launch_rpc', true), '') = 'on' then return new; end if;
   if tg_op = 'INSERT' then
@@ -251,36 +148,37 @@ create trigger nf_launch_guard_trg before insert or update on public.notes_fisca
   for each row execute function public.nf_launch_guard();
 
 create or replace function public.mark_note_launched(p_id text, p_status text, p_note text default null) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path to 'public' as $$
 declare n int;
 begin
   if not public.has_perm('canCheckNotes') then raise exception 'Sem permissão para conferir notas.' using errcode = '42501'; end if;
-  if p_status not in ('a_lancar','em_analise','lancada','devolvida') then raise exception 'Status inválido.'; end if;
-  if p_status = 'devolvida' and char_length(trim(coalesce(p_note, ''))) < 3 then raise exception 'Informe o motivo da devolução.'; end if;
+  if p_status not in ('a_lancar','em_analise','lancada','devolvida') then raise exception 'Status inválido.' using errcode = '22023'; end if;
+  if p_status = 'devolvida' and char_length(btrim(coalesce(p_note, ''))) < 3 then
+    raise exception 'Informe o motivo da devolução.' using errcode = '22023'; end if;
   perform set_config('arf.launch_rpc', 'on', true);
   update public.notes_fiscal set
     launch_status = p_status,
     checked_by  = case when p_status = 'a_lancar' then null else auth.uid() end,
     checked_at  = case when p_status = 'a_lancar' then null else now() end,
-    launch_note = nullif(left(trim(coalesce(p_note, '')), 500), '')
-  where id::text = p_id;
+    launch_note = nullif(left(btrim(coalesce(p_note, '')), 500), '')
+  where id::text = p_id and status <> 'cancelada';
   get diagnostics n = row_count;
   perform set_config('arf.launch_rpc', 'off', true);
-  if n = 0 then raise exception 'Nota não encontrada.'; end if;
+  if n = 0 then raise exception 'Nota não encontrada ou cancelada.'; end if;
 end $$;
 
 create or replace function public.update_note_origin(p_id text, p_sector uuid, p_requester uuid, p_requester_name text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path to 'public' as $$
 declare r record;
 begin
   select * into r from public.notes_fiscal where id::text = p_id;
   if not found then raise exception 'Nota não encontrada.'; end if;
   if not (public.has_perm('canApprove') or public.has_perm('canCheckNotes')
-          or (r.created_by::text = auth.uid()::text and r.status::text = 'pendente' and r.launch_status in ('a_lancar','devolvida'))) then
+          or (r.created_by = auth.uid() and r.status = 'pendente' and r.launch_status in ('a_lancar','devolvida'))) then
     raise exception 'Sem permissão para alterar a origem desta nota.' using errcode = '42501';
   end if;
   update public.notes_fiscal set sector_id = p_sector, requester_id = p_requester,
-    requester_name = nullif(left(trim(coalesce(p_requester_name, '')), 120), '')
+    requester_name = nullif(left(btrim(coalesce(p_requester_name, '')), 120), '')
   where id::text = p_id;
 end $$;
 
@@ -289,60 +187,14 @@ revoke all on function public.update_note_origin(text, uuid, uuid, text) from pu
 grant execute on function public.mark_note_launched(text, text, text) to authenticated;
 grant execute on function public.update_note_origin(text, uuid, uuid, text) to authenticated;
 
--- (Opcional) notas antigas entram como "A lançar". Para marcar como lançadas as já pagas/conciliadas, rode à parte:
---   update public.notes_fiscal set launch_status = 'lancada', checked_at = now() where status = 'pago_conciliado';
+-- ─────────────── 6. QUEM VÊ AS NOTAS ───────────────
+drop policy if exists nf_select on public.notes_fiscal;
+create policy nf_select on public.notes_fiscal for select to authenticated using (
+  public.has_perm('canViewAllNotes') or public.has_perm('canCheckNotes') or public.has_perm('canApprove')
+  or ((created_by = (select auth.uid()) or requester_id = (select auth.uid())) and public.is_active_user()));
 
--- ───────────────────── 6. RLS (políticas) ────────────────────────────
-alter table public.roles        enable row level security;
-alter table public.app_settings enable row level security;
-alter table public.sectors      enable row level security;
-
-drop policy if exists arf_roles_select on public.roles;
-create policy arf_roles_select on public.roles for select to authenticated using (true);
-drop policy if exists arf_roles_write on public.roles;
-create policy arf_roles_write on public.roles for all to authenticated using (public.is_admin()) with check (public.is_admin());
-
--- personalização é lida antes do login (nome/logo na tela de entrada)
-drop policy if exists arf_settings_select on public.app_settings;
-create policy arf_settings_select on public.app_settings for select to anon, authenticated using (true);
-drop policy if exists arf_settings_write on public.app_settings;
-create policy arf_settings_write on public.app_settings for all to authenticated using (public.is_admin()) with check (public.is_admin());
-
-drop policy if exists arf_sectors_select on public.sectors;
-create policy arf_sectors_select on public.sectors for select to authenticated using (public.is_active_user());
-drop policy if exists arf_sectors_write on public.sectors;
-create policy arf_sectors_write on public.sectors for all to authenticated
-  using (public.has_perm('canManageSectors')) with check (public.has_perm('canManageSectors'));
-
--- Políticas ADICIONAIS (somam às já existentes) para que papéis novos/personalizados funcionem:
-do $$ begin
-  -- notas: quem vê todas, confere, aprova, lançou ou pediu
-  drop policy if exists arf_nf_select on public.notes_fiscal;
-  create policy arf_nf_select on public.notes_fiscal for select to authenticated using (
-    public.has_perm('canViewAllNotes') or public.has_perm('canCheckNotes') or public.has_perm('canApprove')
-    or created_by::text = auth.uid()::text or requester_id = auth.uid());
-  drop policy if exists arf_nf_insert on public.notes_fiscal;
-  create policy arf_nf_insert on public.notes_fiscal for insert to authenticated
-    with check (public.has_perm('canCreateNote') and created_by::text = auth.uid()::text);
-  -- usuários ativos enxergam a lista de pessoas (solicitante), lojas e contas (para lançar a nota)
-  drop policy if exists arf_profiles_select on public.profiles;
-  create policy arf_profiles_select on public.profiles for select to authenticated using (public.is_active_user());
-  if to_regclass('public.projects') is not null then
-    execute 'drop policy if exists arf_projects_select on public.projects';
-    execute 'create policy arf_projects_select on public.projects for select to authenticated using (public.is_active_user())';
-  end if;
-  if to_regclass('public.bank_accounts') is not null then
-    execute 'drop policy if exists arf_banks_select on public.bank_accounts';
-    execute 'create policy arf_banks_select on public.bank_accounts for select to authenticated using (public.is_active_user())';
-  end if;
-end $$;
-
-grant select on public.roles, public.sectors to authenticated;
-grant insert, update, delete on public.roles, public.sectors, public.app_settings to authenticated;
-grant select on public.app_settings to anon, authenticated;
-
--- ───────────────────── CONFERÊNCIA FINAL ─────────────────────────────
+-- ─────────────── CONFERÊNCIA ───────────────
 select 'ok' as arf_17,
-  (select count(*) from public.roles)   as papeis,
+  (select count(*) from public.roles) as papeis,
   (select count(*) from public.sectors) as setores,
-  (select count(*) from public.profiles where role::text in ('admin','desenvolvedor') and coalesce(is_active, true)) as admins_ativos;
+  (select count(*) from public.profiles where role in ('admin','desenvolvedor') and is_active) as admins_ativos;
