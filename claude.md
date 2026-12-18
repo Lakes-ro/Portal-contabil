@@ -1,9 +1,20 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-14 · app **1.7.1** · cache do SW `arf-v1.7.1` · SQL `hardening-arf-2.sql` → `-3.sql` → `-4.sql` → `-5.sql` → `-6.sql` (**nenhum aplicado em produção ainda**, rodar nesta ordem) · Edge Function nova `manage-user` (substitui `create-user`).
+Atualizado em 2026-12-18 · app **1.7.2** · cache do SW `arf-v1.7.2` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
 
-## 1. O que é
-PWA Vanilla JS (index.html + app.js + info.js + **extras.js** + sw.js + manifest.json), Tailwind CDN, Supabase JS v2 em `vendor/`. Modo **demo** (localStorage `arf_db_v3`) e **real** (Supabase + RLS). Produção: https://lojacont.vercel.app · Supabase `wssgkqonuxgupxuyxtyv` (Caixinhas `aypthqwdugetcnglmopy` é OUTRO sistema). Diretriz: sem git, sem frameworks; upload manual pelo site do GitHub.
+## 2-Q. Rodada 1.7.2 (2026-12-18) — GitHub sincronizado e sistema montado sobre o app.js do repositório
+**Situação encontrada:** o GitHub (Lakes-ro/Portal-contabil) tinha só a 1.2.4: sem `extras.js`, sem `supabase/`, e com `icons/` e `vendor/` dentro de `icons-vendor/` (404 no Supabase JS e nos ícones). O `app.js` 1.4.0 e os SQL `-2…-6` não estavam disponíveis.
+**Solução:** o `app.js` 1.2.4 continua intocado. Novo **`compat.js`** (carregado entre `info.js` e `extras.js`) fornece o que o `extras.js` esperava do app.js 1.4.0: `PERMS`, `DEFAULT_ROLES`, `RBAC.roles/_apply/load` (papéis lidos da tabela `roles`, com papéis padrão de reserva), carregamento dos papéis **antes** do login (senão papéis novos viravam "caixa"), `ModPapeis` (matriz editável; admin/dev sempre tudo; `canManageUsers` travado), `Custom` + `ModPersonalizar` (nome, nome curto, subtítulo, logo, cor do menu, esconder botão demo, renomear/ocultar itens do menu; tabela `app_settings`, chave `ui`, lida até antes do login), itens `papeis` e `personalizacao` no `App.MODULE_MAP`, `App.refreshNav()`.
+**Pastas corrigidas:** `icons/` e `vendor/` na raiz. `index.html`/`sw.js` 1.7.2 incluem `compat.js` (cache e network-first); faixa vermelha também avisa se `compat.js` falhar. `extras.js` só teve textos de aviso apontando para `arf-1.7.sql` e versão 1.7.2.
+**SQL `arf-1.7.sql`:** `roles` (+ seed de 8 papéis, `roles_guard`), `app_settings`, `sectors`, `profiles.sector_id/extra_perms/email`, remove CHECK fixo de `profiles.role` (e trata ENUM), funções `my_role`, `is_active_user`, `is_admin` (admin|desenvolvedor), `has_perm` (papel OU extra, nunca `canManageUsers`), `can_crud_users`, `extra_perms_check`; guardas `profiles_arf_guard` (papel tem que existir; não-admin não muda papel/ativo/setor/e-mail/extras; INSERT zera extras), `nf_launch_guard`; colunas de conferência em `notes_fiscal`; RPCs `mark_note_launched(text,text,text)` e `update_note_origin(text,uuid,uuid,text)` (id comparado como texto); políticas **adicionais** (somam às existentes) para notas, perfis, lojas e contas.
+**Testes:** navegador (Chrome headless, demo): 12 telas abrem sem erro; Papéis grava permissão; Personalização renomeia/oculta menu; modal novo de edição; lançamento rápido com setores; troca de perfis (compras, assistente, dev, caixa) mostra os menus certos. Modo real **simulado** (respostas falsas do Supabase): login como desenvolvedor → Papéis e Personalização editáveis; editar e-mail e redefinir senha chamam `manage-user` com os dados certos. SQL em pglite com esquema stub: 36/36 (idempotente, guardas, RLS, RPCs). `manage-user` passa no `deno check`. **Não testado:** banco real (esquema original desconhecido) e Edge Function publicada.
+
+## Próximos passos (ordem)
+1. Supabase → SQL Editor → colar e rodar `supabase/arf-1.7.sql` (pode rodar de novo). Conferir o resultado final (`papeis`, `admins_ativos`).
+2. Supabase → Edge Functions → criar `manage-user` com o conteúdo de `supabase/functions/manage-user/index.ts`, **Verify JWT desligado**.
+3. Mesclar o PR no GitHub → Vercel publica → Ctrl+F5 (ou botão da faixa vermelha, se aparecer).
+4. Testar no real: login admin/dev → Papéis, Personalização, Setores → criar usuário → ✏️ e-mail → 🔑 senha → lançar nota → Conferência.
+5. Opcional: marcar como lançadas as notas antigas (linha comentada no fim do SQL).
 
 ## 2-P. Rodada 1.7.1 (2026-12-14) — "não consigo mudar e-mail/senha nem clicar em Papéis/Personalização"
 **Diagnóstico:** a captura do usuário mostra o modal ANTIGO do `app.js` ("Editar — Esther": Nome/Departamento/Papel). O modal novo (✏️, com E-mail e Setor) e o botão 🔑 (redefinir senha) estão em `extras.js`; portanto `extras.js` não estava rodando no dispositivo (arquivo não enviado ao GitHub, ou Service Worker/cache antigo). Sem ele, `ModPapeis._isAdmin`/`ModPersonalizar._isAdmin` só aceitam `role==='admin'`, então um usuário **desenvolvedor** vê as telas com campos desabilitados (não consegue clicar/editar). Em demo e com `extras.js` ativo, os dois itens do menu abrem e editam normalmente (testado com clique real).
@@ -60,7 +71,7 @@ PWA Vanilla JS (index.html + app.js + info.js + **extras.js** + sw.js + manifest
 - Personalização renomeia/oculta/recolore; construtor de módulos/campos personalizados = próxima rodada.
 - ≥2 admins/desenvolvedores ativos recomendado; leaked-password protection (plano Pro).
 
-## 5. Próximos passos (ordem)
+## 5. (histórico 1.7.1 — substituído pelos próximos passos da rodada 2-Q)
 1. **Supabase → SQL Editor:** `hardening-arf-2.sql` → `-3.sql` → `-4.sql` → `-5.sql` → `-6.sql`.
 2. **Supabase → Edge Functions:** publicar `manage-user.ts` como função `manage-user` (`--no-verify-jwt`). (Opcional: `ALLOWED_ORIGINS=https://lojacont.vercel.app` nos secrets.)
 3. **GitHub (site) → Upload files:** `index.html`, `sw.js`, `extras.js` (novo, 1.6.0), `app.js`/`info.js` (inalterados se já publicados), `supabase/hardening-arf-5.sql`, `supabase/manage-user.ts`, `claude.md`; Commit.

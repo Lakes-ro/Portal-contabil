@@ -1,11 +1,11 @@
 'use strict';
 // ================================================================
-// ARF - extras.js  |  v1.7.1  (carregar DEPOIS de app.js e info.js)
+// ARF - extras.js  |  v1.7.2  (carregar DEPOIS de app.js e info.js)
 // Lançamento rápido com setor + solicitante · Conferência ("Lançada") · Setores
 // · Usuários (CRUD fácil, delegável) · papel Desenvolvedor · novas permissões
 // · Demo com troca de perfil · Tutorial de primeiro acesso (por usuário + dispositivo).
 // Não altera app.js: estende os módulos existentes em tempo de carga.
-// SQL necessário (modo real): supabase/hardening-arf-5.sql · Edge Function: manage-user
+// SQL necessário (modo real): supabase/arf-1.7.sql · Edge Function: manage-user
 // ================================================================
 (function () {
   const PRIV = ['admin', 'desenvolvedor'];
@@ -54,7 +54,7 @@
   RBAC.can = function (p) {
     const r = S.user?.role; if (PRIV.includes(r) || r === 'demo') return true;
     if (this.rules[r]?.[p]) return true;
-    return p !== 'canManageUsers' && S.user?.extra_perms?.[p] === true;   // permissão extra individual (hardening-arf-6.sql)
+    return p !== 'canManageUsers' && S.user?.extra_perms?.[p] === true;   // permissão extra individual (supabase/arf-1.7.sql)
   };
   RBAC._apply(DEFAULT_ROLES.map(r => ({ ...r, permissions: { ...r.permissions } })));
 
@@ -72,7 +72,7 @@
   X.sqlHint = e => {
     const m = String(e?.cause?.message || e?.message || e || '');
     return /sectors|sector_id|requester_|launch_|mark_note_launched|update_note_origin|schema cache|does not exist|Could not find/i.test(m)
-      ? 'Execute supabase/hardening-arf-5.sql no Supabase para habilitar setores e conferência.' : (e?.message || m);
+      ? 'Execute supabase/arf-1.7.sql no Supabase para habilitar setores e conferência.' : (e?.message || m);
   };
   X.sectors = async () => {
     try { const { data } = await DB.get('sectors'); return { list: data.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR')), missing: false }; }
@@ -141,7 +141,7 @@
       this._profiles = profiles; this._need = sec.list.some(s => s.is_active !== false);
       const today = new Date().toISOString().split('T')[0];
       const actS = sec.list.filter(s => s.is_active !== false);
-      const warn = sec.missing ? '<div class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">Setores indisponíveis: execute <b>supabase/hardening-arf-5.sql</b>. A nota será lançada sem setor.</div>' : '';
+      const warn = sec.missing ? '<div class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">Setores indisponíveis: execute <b>supabase/arf-1.7.sql</b>. A nota será lançada sem setor.</div>' : '';
       UI.openModal({
         title: '⚡ Lançar nota', size: 'max-w-2xl',
         body: `<div class="space-y-5" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){QuickNote.save(false)}">${warn}
@@ -292,7 +292,7 @@
       UI.render(`<div class="p-6 fade-in">
         <div class="flex items-center justify-between mb-5 flex-wrap gap-3"><div><h1 class="text-xl font-bold text-slate-800">Conferência de Notas</h1><p class="text-sm text-slate-500 mt-0.5">${can ? 'Confira cada nota lançada e marque como <b>Lançada</b>.' : 'Acompanhamento do andamento das notas (somente leitura).'}</p></div>
           <div class="flex gap-2 flex-wrap"><button onclick="ModConferencia.exportCsv()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">⬇ CSV</button>${RBAC.can('canCreateNote') ? `<button onclick="ModNotasFiscais.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm">⚡ Lançar nota</button>` : ''}</div></div>
-        ${D.noCols ? '<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-5 text-sm text-amber-800">⚠️ Campos de conferência ausentes no banco. Execute <b>supabase/hardening-arf-5.sql</b> no Supabase.</div>' : ''}
+        ${D.noCols ? '<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-5 text-sm text-amber-800">⚠️ Campos de conferência ausentes no banco. Execute <b>supabase/arf-1.7.sql</b> no Supabase.</div>' : ''}
         <div id="conf-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5"></div>
         <div id="conf-sectors" class="mb-5"></div>
         <div class="flex gap-3 flex-wrap mb-4 items-center">
@@ -422,7 +422,7 @@
       this.uc = uc; this.nc = nc;
       UI.render(`<div class="p-6 fade-in max-w-5xl"><div class="flex items-center justify-between mb-5 flex-wrap gap-3"><div><h1 class="text-xl font-bold text-slate-800">Setores</h1><p class="text-sm text-slate-500 mt-0.5">Setores usados para informar “de quem é a nota” e para o acompanhamento.</p></div>
         <button onclick="ModSetores.openForm()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm">+ Novo setor</button></div>
-        ${sec.missing ? '<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-5 text-sm text-amber-800">Tabela de setores indisponível. Execute <b>supabase/hardening-arf-5.sql</b> no Supabase.</div>' : ''}
+        ${sec.missing ? '<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-5 text-sm text-amber-800">Tabela de setores indisponível. Execute <b>supabase/arf-1.7.sql</b> no Supabase.</div>' : ''}
         <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">${this.list.length === 0 ? `<div class="p-8 text-center"><p class="text-slate-400 text-sm mb-3">Nenhum setor cadastrado.</p>${sec.missing ? '' : `<button onclick="ModSetores.seed()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Criar setores padrão</button>`}</div>` : `<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>Setor</th><th>Código</th><th>Descrição</th><th class="text-center">Usuários</th><th class="text-center">Notas</th><th>Status</th><th class="text-center">Ações</th></tr></thead><tbody>
         ${this.list.map(s => `<tr><td class="font-semibold text-slate-800">${esc(s.name)}</td><td class="font-mono text-xs">${esc(s.code || '–')}</td><td class="text-xs text-slate-500">${esc(s.description || '–')}</td><td class="text-center">${uc[s.id] || 0}</td><td class="text-center">${nc[s.id] || 0}</td>
         <td>${s.is_active !== false ? '<span class="badge bg-emerald-100 text-emerald-700">Ativo</span>' : '<span class="badge bg-slate-100 text-slate-600">Inativo</span>'}</td>
@@ -810,5 +810,5 @@
   const _ub = App.updateBadges.bind(App);
   App.updateBadges = async function () { await _ub(); await X.updateConfBadge(); };
 
-  window.ARF_EXTRAS = { version: '1.7.1' };
+  window.ARF_EXTRAS = { version: '1.7.2' };
 })();

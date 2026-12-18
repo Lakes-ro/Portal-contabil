@@ -111,7 +111,7 @@
         Entrar no modo demonstração
       </button>
     </div>
-    <p style="text-align:center;font-size:.68rem;color:#CBD5E1;margin-top:.75rem">v1.7.1</p>
+    <p style="text-align:center;font-size:.68rem;color:#CBD5E1;margin-top:.75rem">v1.7.2</p>
   </div>
 </div>
 
@@ -264,13 +264,14 @@
 
 <script src="app.js"></script>
 <script src="info.js"></script>
+<script src="compat.js"></script>
 <script src="extras.js"></script>
 <script>
 /* Diagnóstico: avisa se o extras.js não carregou ou falhou (cache antigo / arquivo não enviado) */
 (function(){
   function warn(msg){try{var d=document.createElement('div');d.id='extras-warn';d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#B91C1C;color:#fff;font:13px/1.4 system-ui,sans-serif;padding:10px 14px;text-align:center';d.innerHTML=msg+' <button onclick="(async()=>{try{for(const k of await caches.keys())await caches.delete(k);for(const r of await navigator.serviceWorker.getRegistrations())await r.unregister();}catch(e){}location.reload(true)})()" style="margin-left:8px;background:#fff;color:#B91C1C;border:0;border-radius:6px;padding:4px 10px;font-weight:700;cursor:pointer">Limpar cache e recarregar</button>';document.body.appendChild(d);}catch(e){}}
-  window.addEventListener('error',function(e){if(e&&e.filename&&/extras\.js/.test(e.filename)&&!document.getElementById('extras-warn'))warn('⚠️ Erro no extras.js: '+(e.message||'desconhecido')+'.');});
-  window.addEventListener('load',function(){setTimeout(function(){if(!window.ARF_EXTRAS&&!document.getElementById('extras-warn'))warn('⚠️ extras.js não carregou (usuários/e-mail/senha/permissões dependem dele). Envie o arquivo ao GitHub e limpe o cache.');},600);});
+  window.addEventListener('error',function(e){if(e&&e.filename&&/(extras|compat)\.js/.test(e.filename)&&!document.getElementById('extras-warn'))warn('⚠️ Erro no '+(/compat/.test(e.filename)?'compat.js':'extras.js')+': '+(e.message||'desconhecido')+'.');});
+  window.addEventListener('load',function(){setTimeout(function(){if((!window.ARF_EXTRAS||!window.ARF_COMPAT)&&!document.getElementById('extras-warn'))warn('⚠️ extras.js ou compat.js não carregou (usuários/e-mail/senha/permissões dependem dele). Envie o arquivo ao GitHub e limpe o cache.');},600);});
 })();
 </script>
 </body>
