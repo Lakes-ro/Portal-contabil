@@ -1,6 +1,17 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-18 · app **1.7.4** · cache do SW `arf-v1.7.4` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-19 · app **1.8.0** · cache do SW `arf-v1.8.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## 2-T. Rodada 1.8.0 (2026-12-19) — Imobilizado 3D (vistoria das lojas)
+Novo **`imob3d.js`** (depois do `mapa.js`; `app.js` intocado) cria a tela **🧊 Imobilizado 3D** (menu, abaixo de Imobilizado; botão "🧊 Ver em 3D" na tela Imobilizado). Ver = `canViewReports`; editar = `canManageAssets`.
+- **Lista de lojas:** fotos, vídeos, bens, valor contábil e se já tem planta.
+- **📷 Fotos e vídeos:** "Tirar foto" / "Filmar" (`<input capture="environment">`, abre a câmera do celular) e "Enviar arquivos" (foto, vídeo, .glb/.gltf/.obj/.ply). Cada arquivo tem tipo (parede, equipamento, geral, fachada, piso/teto), parede da planta, bem do imobilizado e legenda. Fotos são reduzidas a 2560 px (JPEG 85%). No vídeo, **📸 Usar este quadro** vira foto ligada à mesma parede (e já aplica na parede se ela não tinha foto). Detalhe do bem (Imobilizado) mostra as fotos ligadas a ele.
+- **📐 Planta:** editor em canvas (metros, grade 0,5 m, ímã nos cantos, zoom/pinça). Ferramentas Parede (clique ponto a ponto; fecha o cômodo sozinho), Equipamento, Apagar; sala retangular rápida; exemplo de loja; pé-direito. Equipamento: nome, bem ligado (mostra valor contábil), medidas, giro, cor, foto da frente. Parede: comprimento editável e foto. Salva sozinho (700 ms).
+- **🧊 3D:** three.js r187 em **`vendor/three-arf.min.js`** (bundle IIFE com OrbitControls, GLTFLoader, PLYLoader, OBJLoader → `window.ARF3D`; baixado só ao abrir o 3D). Paredes com a foto na face de dentro, equipamentos com foto na frente e etiqueta; paredes da frente ficam transparentes ("casa de bonecas"). Vistas: 3D, Planta (ortográfica de cima), Aramado (CAD, fundo escuro), Andar (1,6 m, WASD/setas ou botões na tela). Clique no equipamento = custo, depreciação e valor contábil do bem. 📸 Imagem baixa PNG; ⛶ tela cheia.
+- **🛰️ Modelo escaneado:** abre GLB/GLTF/OBJ/PLY feitos por apps de fotogrametria/LiDAR (Scaniverse, Polycam) a partir do vídeo. Gaussian splat não suportado.
+- **Banco:** `supabase/arf-1.8-imob3d.sql` (idempotente): `store_layouts` (planta jsonb por loja), `asset_media`, bucket privado `imobilizado` (50 MB/arquivo, URLs assinadas de 1 h), RLS e políticas de storage por `has_perm`. Sem o SQL a tela avisa e não quebra. **Demo:** arquivos no IndexedDB (`arf_imob3d`), dados no localStorage.
+- `vercel.json`: `camera=(self)`, CSP report-only com `media-src`/`img-src` do Supabase e `blob:`. SW `arf-v1.8.0` com `imob3d.js`.
+- **Testes (Playwright, demo, Tailwind compilado localmente):** menu, lista, planta (exemplo, desenhar parede, selecionar e ligar bem, autosave), envio de foto, vídeo webm → "Usar este quadro" (foto criada e aplicada à parede), 3D (4 vistas, andar, clique mostra valor contábil), modelo OBJ, botão na tela Imobilizado, fotos no detalhe do bem, celular 390 px; sem erros JS. **Não testado:** modo real (Supabase Storage) e câmera de celular de verdade.
 
 ## 2-S. Rodada 1.7.4 (2026-12-19) — lojas Aporte Store com local real
 As 6 lojas são **Aporte Store** (rede da ARF) nos Colégios Adventistas: Campos (Colégio Prof. Enoch Cardinot, R. Dr. Beda 112, Pq. Rosário; e perto da Igreja Central, Centro), Macaé (R. do Ipê 200, Granja dos Cavaleiros), Itaboraí (R. Des. Ferreira Pinto 721, Centro), São Gonçalo (R. Jornalista Roberto Marinho 232, Colubandê), Niterói (R. Des. Lima Castro 36, Fonseca). `mapa.js` lista nome e endereço de cada unidade; marcadores reposicionados pelo bairro (posição aproximada, sem geocodificação). SW `arf-v1.7.4`.
@@ -69,7 +80,7 @@ Novo **`mapa.js`** (carregado depois do `extras.js`; `app.js` intocado) cria a t
 1.4.0 personalização total (`Custom`, `ModPersonalizar`, `-4.sql`) · 1.3.x papéis personalizáveis (`roles`, `ModPapeis`, `-3.sql`) · 1.2.4 auditoria completa (XSS, paginação 1000, integridade NF/Pix `-2.sql`, RBAC, SW network-first).
 
 ## 3. Arquivos
-`index.html` · `app.js` · `info.js` · `extras.js` · `sw.js` · `manifest.json` · `vercel.json` · `icons/*` · `vendor/*` · `pendencias-*.html` · `supabase/schema.sql` · `hardening-arf.sql` … `-5.sql` · `create-user.ts` (legado) · `manage-user.ts` · `AUDITORIA.md` · `claude.md`
+`index.html` · `app.js` · `info.js` · `extras.js` · `mapa.js` · `imob3d.js` · `vendor/three-arf.min.js` · `sw.js` · `manifest.json` · `vercel.json` · `icons/*` · `vendor/*` · `pendencias-*.html` · `supabase/schema.sql` · `hardening-arf.sql` … `-5.sql` · `create-user.ts` (legado) · `manage-user.ts` · `AUDITORIA.md` · `claude.md`
 
 ## 4. Pendências conhecidas
 - Regras fiscais só no cliente (validar com contador). Tailwind Play CDN em produção (CSP só Report-Only).
