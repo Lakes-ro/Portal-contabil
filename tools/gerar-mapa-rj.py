@@ -26,21 +26,27 @@ def path(g,tol=0.004):
     return ''.join(s)
 HL={'Campos dos Goytacazes':'campos','Macaé':'macae','Itaboraí':'itaborai','São Gonçalo':'sao-goncalo','Niterói':'niteroi'}
 cities=[ # id, nome, lat, lon, qtd, dx, dy, anchor
- ('campos','Campos dos Goytacazes',-21.7545,-41.3244,2, -16,-30,'end'),
- ('macae','Macaé',-22.3708,-41.7869,1, 14,6,'start'),
- ('itaborai','Itaboraí',-22.7445,-42.8597,1, 8,-22,'start'),
- ('sao-goncalo','São Gonçalo',-22.8268,-43.0634,1, -14,-28,'end'),
- ('niteroi','Niterói',-22.8832,-43.1034,1, 0,22,'middle'),
+ ('campos','Campos dos Goytacazes',-21.7610,-41.3220,2, -16,-30,'end'),
+ ('macae','Macaé',-22.3800,-41.8000,1, 14,6,'start'),
+ ('itaborai','Itaboraí',-22.7470,-42.8590,1, 8,-22,'start'),
+ ('sao-goncalo','São Gonçalo',-22.8330,-43.0300,1, -14,-28,'end'),
+ ('niteroi','Niterói',-22.8800,-43.0900,1, 0,22,'middle'),
 ]
+LOC={'campos':'Aporte Store no Colégio Adventista Prof. Enoch Cardinot (Parque Rosário) e Aporte Store perto da Igreja Adventista Central (Centro)',
+ 'macae':'Aporte Store no Colégio Adventista de Macaé (Granja dos Cavaleiros)',
+ 'itaborai':'Aporte Store no Colégio Adventista de Itaboraí (Centro)',
+ 'sao-goncalo':'Aporte Store no Colégio Adventista de São Gonçalo (Colubandê)',
+ 'niteroi':'Aporte Store no Colégio Adventista de Niterói (Fonseca)'}
 o=[]
 o.append(f'''<?xml version="1.0" encoding="UTF-8"?>
-<!-- Mapa do estado do Rio de Janeiro com as lojas ARF.
+<!-- Mapa do estado do Rio de Janeiro com as lojas Aporte Store (ARF).
+     Posições aproximadas pelo bairro de cada colégio.
      Pode ser aberto e editado no Inkscape. Mantenha os ids das camadas e dos grupos "loja-*":
      o sistema usa esses ids para deixar cada marcador clicável.
      Base: limites municipais IBGE (via github.com/tbrugz/geodata-br), simplificados. -->
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
      viewBox="0 0 {W} {H}" width="{W}" height="{H}" id="mapa-rj" font-family="Inter, Segoe UI, Arial, sans-serif">
-  <title>Lojas ARF no estado do Rio de Janeiro</title>
+  <title>Lojas Aporte Store no estado do Rio de Janeiro</title>
   <rect id="mar" width="{W}" height="{H}" fill="#e8f1fb"/>
   <g id="camada-municipios" inkscape:groupmode="layer" inkscape:label="Municípios" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.6" stroke-linejoin="round">''')
 for n,g in feats:
@@ -65,7 +71,7 @@ for cid,nome,lat,lon,q,dx,dy,anc in cities:
     x,y=P(lon,lat)
     lbl='' if cid in ('sao-goncalo','niteroi') else f'{nome}' + (f' · {q} lojas' if q>1 else '')
     o.append(f'''    <g id="loja-{cid}" class="loja-pin" transform="translate({x:.1f},{y:.1f})">
-      <title>{nome}: {q} loja{'s' if q>1 else ''}</title>
+      <title>{nome}: {LOC[cid]}</title>
       <path d="M0,0 C-3,-8 -11,-12 -11,-21 A11,11 0 1 1 11,-21 C11,-12 3,-8 0,0Z" fill="#dc2626" stroke="#fff" stroke-width="2"/>
       <text x="0" y="-16.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">{q}</text>
       <text x="{dx}" y="{dy}" text-anchor="{anc}" font-size="16" font-weight="700" fill="#0f172a" stroke="#fff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">{lbl}</text>
@@ -106,13 +112,13 @@ for cid,nome,lat,lon,q,dx,dy,anc in cities:
     x,y=Q(lon,lat)
     off={'niteroi':(14,-4,'start'),'sao-goncalo':(14,-14,'start'),'itaborai':(14,-14,'start')}[cid]
     o.append(f'''    <g id="loja-{cid}-detalhe" class="loja-pin" transform="translate({x:.1f},{y:.1f})">
-      <title>{nome}: {q} loja</title>
+      <title>{nome}: {LOC[cid]}</title>
       <path d="M0,0 C-3,-8 -11,-12 -11,-21 A11,11 0 1 1 11,-21 C11,-12 3,-8 0,0Z" fill="#dc2626" stroke="#fff" stroke-width="2"/>
       <text x="0" y="-16.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">{q}</text>
       <text x="{off[0]}" y="{off[1]}" text-anchor="{off[2]}" font-size="16" font-weight="700" fill="#0f172a" stroke="#fff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">{nome}</text>
     </g>''')
 o.append('  </g>')
-o.append(f'  <text id="legenda" x="{pad}" y="{H-14}" font-size="13" fill="#475569">● 6 lojas em 5 municípios · Campos (2), Macaé, Itaboraí, São Gonçalo e Niterói</text>')
+o.append(f'  <text id="legenda" x="{pad}" y="{H-14}" font-size="13" fill="#475569">● 6 lojas Aporte Store nos Colégios Adventistas · Campos (2), Macaé, Itaboraí, São Gonçalo e Niterói</text>')
 o.append('</svg>\n')
 open(out,'w').write('\n'.join(o))
 print(W,H)

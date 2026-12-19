@@ -1,6 +1,9 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-18 · app **1.7.3** · cache do SW `arf-v1.7.3` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-18 · app **1.7.4** · cache do SW `arf-v1.7.4` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## 2-S. Rodada 1.7.4 (2026-12-19) — lojas Aporte Store com local real
+As 6 lojas são **Aporte Store** (rede da ARF) nos Colégios Adventistas: Campos (Colégio Prof. Enoch Cardinot, R. Dr. Beda 112, Pq. Rosário; e perto da Igreja Central, Centro), Macaé (R. do Ipê 200, Granja dos Cavaleiros), Itaboraí (R. Des. Ferreira Pinto 721, Centro), São Gonçalo (R. Jornalista Roberto Marinho 232, Colubandê), Niterói (R. Des. Lima Castro 36, Fonseca). `mapa.js` lista nome e endereço de cada unidade; marcadores reposicionados pelo bairro (posição aproximada, sem geocodificação). SW `arf-v1.7.4`.
 
 ## 2-R. Rodada 1.7.3 (2026-12-18) — Mapa das Lojas (RJ)
 Novo **`mapa.js`** (carregado depois do `extras.js`; `app.js` intocado) cria a tela **🗺️ Mapa das Lojas** (menu, abaixo de Lojas; botão "Ver no mapa" na tela Lojas). Mostra **`mapa-rj.svg`**: estado do RJ com limites municipais (IBGE via tbrugz/geodata-br, simplificados), 6 lojas em 5 cidades (Campos 2, Macaé, Itaboraí, São Gonçalo, Niterói) e quadro de detalhe para Niterói/SG/Itaboraí. Clicar num marcador ou cidade lista as lojas cadastradas cujo nome contém a cidade (sem acento), com notas e gasto. O SVG é editável no **Inkscape**: manter os ids `loja-<cidade>`, `loja-<cidade>-detalhe` e `mun-<cidade>`. Para regerar do zero: `tools/gerar-mapa-rj.py` (precisa de shapely e do GeoJSON `geojs-33-mun.json`). SW `arf-v1.7.3` com `mapa.js`/`mapa-rj.svg`.
