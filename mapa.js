@@ -1,5 +1,5 @@
 // =====================================================
-// ARF – Mapa das Lojas  |  mapa.js  |  v1.7.3
+// ARF – Mapa das Lojas  |  mapa.js  |  v1.7.4
 // Tela "Mapa das Lojas": mapa do estado do RJ (mapa-rj.svg, editável no Inkscape)
 // com as 6 lojas. Carregado depois do extras.js; não altera app.js.
 // Para mudar o visual, edite mapa-rj.svg no Inkscape mantendo os ids "loja-<cidade>".
@@ -12,12 +12,19 @@
 
   // Cidades com loja. "match" liga as lojas cadastradas no sistema à cidade pelo nome ou código.
   const CIDADES = [
-    { id: 'campos',      nome: 'Campos dos Goytacazes', lojas: 2, regiao: 'Norte Fluminense', match: ['campos'] },
-    { id: 'macae',       nome: 'Macaé',                 lojas: 1, regiao: 'Norte Fluminense', match: ['macae'] },
-    { id: 'itaborai',    nome: 'Itaboraí',              lojas: 1, regiao: 'Leste Metropolitano', match: ['itaborai'] },
-    { id: 'sao-goncalo', nome: 'São Gonçalo',           lojas: 1, regiao: 'Leste Metropolitano', match: ['sao goncalo'] },
-    { id: 'niteroi',     nome: 'Niterói',               lojas: 1, regiao: 'Leste Metropolitano', match: ['niteroi'] },
+    { id: 'campos', nome: 'Campos dos Goytacazes', regiao: 'Norte Fluminense', match: ['campos'], unidades: [
+      { nome: 'Aporte Store · Colégio Adventista Prof. Enoch Cardinot', end: 'Rua Dr. Beda, 112 · Parque Rosário' },
+      { nome: 'Aporte Store · perto da Igreja Adventista Central de Campos', end: 'Centro (região da Rua Conselheiro Otaviano)' } ] },
+    { id: 'macae', nome: 'Macaé', regiao: 'Norte Fluminense', match: ['macae'], unidades: [
+      { nome: 'Aporte Store · Colégio Adventista de Macaé', end: 'Rua do Ipê, 200 · Granja dos Cavaleiros' } ] },
+    { id: 'itaborai', nome: 'Itaboraí', regiao: 'Leste Metropolitano', match: ['itaborai'], unidades: [
+      { nome: 'Aporte Store · Colégio Adventista de Itaboraí', end: 'Rua Desembargador Ferreira Pinto, 721 · Centro' } ] },
+    { id: 'sao-goncalo', nome: 'São Gonçalo', regiao: 'Leste Metropolitano', match: ['sao goncalo'], unidades: [
+      { nome: 'Aporte Store · Colégio Adventista de São Gonçalo', end: 'Rua Jornalista Roberto Marinho, 232 · Colubandê' } ] },
+    { id: 'niteroi', nome: 'Niterói', regiao: 'Leste Metropolitano', match: ['niteroi'], unidades: [
+      { nome: 'Aporte Store · Colégio Adventista de Niterói', end: 'Rua Desembargador Lima Castro, 36 · Fonseca' } ] },
   ];
+  CIDADES.forEach(c => { c.lojas = c.unidades.length; });
   const TOTAL = CIDADES.reduce((a, c) => a + c.lojas, 0);
 
   const cidadeDe = p => {
@@ -64,7 +71,7 @@
 
       UI.render(`<div class="p-6 fade-in">
         <div class="flex items-center justify-between mb-5 flex-wrap gap-3">
-          <div><h1 class="text-xl font-bold text-slate-800">Mapa das Lojas</h1><p class="text-sm text-slate-500 mt-0.5">${TOTAL} lojas em ${CIDADES.length} municípios do estado do Rio de Janeiro</p></div>
+          <div><h1 class="text-xl font-bold text-slate-800">Mapa das Lojas</h1><p class="text-sm text-slate-500 mt-0.5">${TOTAL} lojas Aporte Store nos Colégios Adventistas, em ${CIDADES.length} municípios do RJ</p></div>
           <div class="flex gap-2 flex-wrap"><a href="mapa-rj.svg" download="mapa-lojas-rj.svg" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">⬇️ Baixar SVG (Inkscape)</a><button onclick="App.navigate('projetos')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">📁 Lojas</button></div>
         </div>
         <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
@@ -115,7 +122,10 @@
           <span class="text-right text-xs text-slate-500"><span class="block">🧾 ${nc}</span><span class="block font-semibold text-slate-700">${Fmt.money(p.spent || 0)}</span></span></button>`;
       }).join('');
       const aviso = lista.length !== c.lojas ? `<p class="text-xs text-amber-700 mt-3">O mapa conta ${c.lojas} loja${c.lojas > 1 ? 's' : ''} aqui, e o sistema tem ${lista.length} cadastrada${lista.length === 1 ? '' : 's'} com "${esc(c.nome)}" no nome.</p>` : '';
+      const unid = c.unidades.map(u => `<div class="px-3 py-2 rounded-lg bg-red-50 border border-red-100"><p class="text-sm font-semibold text-slate-800">📍 ${esc(u.nome)}</p><p class="text-xs text-slate-500">${esc(u.end)}</p></div>`).join('');
       det.innerHTML = `<div class="flex items-center justify-between mb-3"><h2 class="font-bold text-slate-700 text-sm">${esc(c.nome)}</h2><button onclick="ModMapa.select(null)" class="text-xs text-slate-400 hover:text-slate-600">limpar</button></div>
+        <div class="space-y-2 mb-4">${unid}</div>
+        <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Cadastradas no sistema</p>
         <div class="space-y-2">${rows || '<p class="text-xs text-slate-400">Nenhuma loja do sistema com esta cidade no nome.</p>'}</div>${aviso}`;
     },
   };
@@ -140,5 +150,5 @@
     }
   };
 
-  window.ARF_MAPA = { version: '1.7.3' };
+  window.ARF_MAPA = { version: '1.7.4' };
 })();

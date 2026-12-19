@@ -1,11 +1,11 @@
 // =====================================================
-// ARF – Service Worker  |  sw.js  |  v1.7.3
+// ARF – Service Worker  |  sw.js  |  v1.7.4
 // Navegação, index.html, app.js, info.js, compat.js, extras.js e manifest: network-first com timeout de 4 s (cai no cache se a rede estiver lenta/offline).
 // Demais assets (ícones, vendor/): cache-first. Supabase e outras origens: nunca interceptados.
 // Para publicar uma versão nova, incremente CACHE_NAME.
 // =====================================================
 
-const CACHE_NAME   = 'arf-v1.7.3';
+const CACHE_NAME   = 'arf-v1.7.4';
 const OFFLINE_PAGE = './index.html';
 const NET_TIMEOUT  = 4000;
 
