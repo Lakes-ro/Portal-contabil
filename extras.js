@@ -1,6 +1,6 @@
 'use strict';
 // ================================================================
-// ARF - extras.js  |  v1.7.2  (carregar DEPOIS de app.js e info.js)
+// ARF - extras.js  |  v1.9.0  (carregar DEPOIS de app.js e info.js)
 // Lançamento rápido com setor + solicitante · Conferência ("Lançada") · Setores
 // · Usuários (CRUD fácil, delegável) · papel Desenvolvedor · novas permissões
 // · Demo com troca de perfil · Tutorial de primeiro acesso (por usuário + dispositivo).
@@ -145,6 +145,7 @@
       UI.openModal({
         title: '⚡ Lançar nota', size: 'max-w-2xl',
         body: `<div class="space-y-5" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){QuickNote.save(false)}">${warn}
+        ${NotaFoto.field()}
         <div class="bg-brand-50 border border-brand-100 rounded-xl p-4">
           <p class="text-xs font-bold text-brand-800 uppercase tracking-wide mb-3">🏷️ De quem é esta nota?</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -156,10 +157,9 @@
           <div class="grid grid-cols-2 gap-4">
             <div class="col-span-2"><label class="brand-label" for="qn-emitter">Emitente (fornecedor) *</label><input id="qn-emitter" class="brand-input" maxlength="160" autocomplete="off" /></div>
             <div><label class="brand-label" for="qn-cnpj">CPF / CNPJ *</label><input id="qn-cnpj" class="brand-input font-mono" inputmode="numeric" maxlength="18" autocomplete="off" /></div>
-            <div><label class="brand-label" for="qn-type">Regime tributário *</label><select id="qn-type" class="brand-input" onchange="QuickNote.preview()">${Object.entries(EMITTER_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-            <div><label class="brand-label" for="qn-gross">Valor bruto (R$) *</label><input id="qn-gross" type="number" min="0.01" step="0.01" inputmode="decimal" class="brand-input" oninput="QuickNote.preview()" /></div>
+            <div><label class="brand-label" for="qn-gross">Valor da nota (R$) *</label><input id="qn-gross" type="number" min="0.01" step="0.01" inputmode="decimal" class="brand-input" /></div>
             <div><label class="brand-label" for="qn-num">Nº da nota</label><input id="qn-num" class="brand-input" maxlength="60" /></div>
-          </div><div id="qn-tax" class="mt-2"></div></div>
+          </div></div>
         <div><p class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3 pb-2 border-b">Vinculação</p>
           <div class="grid grid-cols-2 gap-4">
             <div><label class="brand-label" for="qn-project">Loja *</label><select id="qn-project" class="brand-input" onchange="QuickNote.loadBanks()"><option value="">Selecione…</option>${projects.filter(p => p.status === 'ativo').map(p => `<option value="${esc(p.id)}" ${p.id === preProj ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
@@ -182,10 +182,7 @@
       if (preProj) setTimeout(() => this.loadBanks(), 100);
       setTimeout(() => document.getElementById(me.sector_id ? 'qn-req' : 'qn-sector')?.focus(), 120);
     },
-    preview() {
-      const g = parseFloat(document.getElementById('qn-gross')?.value || 0), t = document.getElementById('qn-type')?.value, el = document.getElementById('qn-tax');
-      if (el) el.innerHTML = (g > 0 && t) ? FiscalEngine.renderBreakdown(FiscalEngine.calculate(t, g)) : '';
-    },
+    preview() { },   // 1.9.0: sem cálculo de retenções
     async loadBanks() {
       const pid = document.getElementById('qn-project')?.value, sel = document.getElementById('qn-bank'); if (!sel) return;
       if (!pid) { sel.innerHTML = '<option value="">Selecione a loja…</option>'; return; }
@@ -213,7 +210,7 @@
           const { data: all } = await DB.get('notes_fiscal');
           if (all.some(x => x.status !== 'cancelada' && String(x.emitter_cnpj || '').replace(/\D/g, '') === dg && String(x.fiscal_note_number || '').trim().toLowerCase() === num.toLowerCase())) { UI.toast('Esta nota (mesmo emitente e número) já foi lançada.', 'warning', 6000); return; }
         }
-        const type = g('qn-type'), c = FiscalEngine.calculate(type, gross);
+        const type = dg.length === 11 ? 'pessoa_fisica' : 'simples', c = FiscalEngine.calculate(type, gross);   // só para cadastro; não há retenção
         const row = {
           project_id: g('qn-project'), bank_account_id: g('qn-bank') || null, emitter_name: g('qn-emitter'), emitter_cnpj: g('qn-cnpj'), emitter_type: type,
           service_description: g('qn-desc') || null, fiscal_note_number: num || null, issue_date: g('qn-issue') || null, due_date: g('qn-due') || null,
@@ -224,8 +221,13 @@
           sector_id: sector || null, requester_id: rq.id, requester_name: rq.name,
         };
         if (S.demoMode) row.launch_status = 'a_lancar';   // no modo real o trigger do banco força 'a_lancar'
+        if (NotaFoto.file) {
+          try { row.fiscal_note_url = await NotaFoto.upload(NotaFoto.file); }
+          catch (e) { UI.toast(NotaFoto.errHint(e), 'error', 8000); return; }
+        }
         try { await DB.insert('notes_fiscal', row); }
-        catch (e) { UI.toast(X.sqlHint(e), 'error', 7000); return; }
+        catch (e) { if (row.fiscal_note_url) NotaFoto.remove(row.fiscal_note_url); UI.toast(X.sqlHint(e), 'error', 7000); return; }
+        NotaFoto.clear();
         App.updateBadges(); X.updateConfBadge();
         if (again) {
           ['qn-emitter', 'qn-cnpj', 'qn-gross', 'qn-num', 'qn-desc', 'qn-due'].forEach(i => { const e = document.getElementById(i); if (e) e.value = ''; });
@@ -268,12 +270,14 @@
     const by = profiles.find(p => p.id === n.checked_by)?.full_name;
     const can = RBAC.can('canCheckNotes') && n.status !== 'cancelada';
     const btn = (st, label, cls) => `<button onclick="ModConferencia.${st === 'devolvida' ? 'askReturn' : 'quick'}('${esc(id)}'${st === 'devolvida' ? '' : `,'${st}'`})" class="brand-btn ${cls} text-xs">${label}</button>`;
+    host.insertAdjacentHTML('afterbegin', NotaFoto.detailBox(n));
     host.insertAdjacentHTML('afterbegin', `<div class="bg-slate-50 border border-slate-200 rounded-xl p-4" id="origin-box">
       <div class="flex items-center justify-between gap-2 flex-wrap mb-3"><p class="text-xs font-bold text-slate-500 uppercase tracking-wide">🏷️ Origem e conferência</p>${n.status !== 'cancelada' ? lbadge(s) : ''}</div>
       <div class="grid grid-cols-2 gap-3"><div><p class="brand-label">Setor</p><p class="text-sm text-slate-700">${esc(sname)}</p></div><div><p class="brand-label">Solicitante</p><p class="text-sm text-slate-700">${esc(rname)}</p></div>
       ${s !== 'a_lancar' && n.checked_at ? `<div><p class="brand-label">Conferido por</p><p class="text-sm text-slate-700">${esc(by || '–')} · ${Fmt.datetime(n.checked_at)}</p></div>` : ''}
       ${n.launch_note ? `<div class="col-span-2"><p class="brand-label">Observação</p><p class="text-sm text-slate-700 whitespace-pre-wrap">${esc(n.launch_note)}</p></div>` : ''}</div>
       <div class="flex gap-2 flex-wrap mt-3">${can && s !== 'lancada' ? btn('lancada', '✔ Marcar como Lançada', 'bg-emerald-600 text-white hover:bg-emerald-700') : ''}${can && s !== 'em_analise' && s !== 'lancada' ? btn('em_analise', '🔍 Em análise', 'border border-blue-300 text-blue-700 hover:bg-blue-50') : ''}${can && ['a_lancar', 'em_analise'].includes(s) ? btn('devolvida', '↩ Devolver', 'border border-red-300 text-red-600 hover:bg-red-50') : ''}${can && s === 'lancada' ? btn('a_lancar', '↺ Reabrir conferência', 'border border-slate-300 text-slate-600 hover:bg-slate-50') : ''}${n.status !== 'cancelada' && X.canEditOrigin(n) && s !== 'lancada' ? `<button onclick="ModConferencia.editOrigin('${esc(id)}')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 text-xs">✏️ Alterar origem</button>` : ''}</div></div>`);
+    NotaFoto.fillThumb(n);
   };
 
   // ═══════════ CONFERÊNCIA (check "Lançada") ═══════════
@@ -317,7 +321,7 @@
       const D = this.D, base = this._base(), can = RBAC.can('canCheckNotes');
       const cnt = s => base.filter(n => lsOf(n) === s), val = s => cnt(s).reduce((a, n) => a + n.net_amount, 0);
       const done = cnt('lancada').length, pct = base.length ? Math.round(done * 100 / base.length) : 0;
-      const kpi = (s, c) => `<button onclick="ModConferencia.toggleStatus('${s}')" class="text-left kpi-card ${c} ${this.f.status === s ? 'ring-2 ring-brand-400' : ''}"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">${LAUNCH[s].l}</p><p class="text-3xl font-black text-slate-800 mt-1">${cnt(s).length}</p><p class="text-xs text-slate-400 mt-1">${Fmt.money(val(s))} líquido</p></button>`;
+      const kpi = (s, c) => `<button onclick="ModConferencia.toggleStatus('${s}')" class="text-left kpi-card ${c} ${this.f.status === s ? 'ring-2 ring-brand-400' : ''}"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">${LAUNCH[s].l}</p><p class="text-3xl font-black text-slate-800 mt-1">${cnt(s).length}</p><p class="text-xs text-slate-400 mt-1">${Fmt.money(val(s))}</p></button>`;
       document.getElementById('conf-kpis').innerHTML = kpi('a_lancar', 'kpi-amber') + kpi('em_analise', 'kpi-blue') + kpi('lancada', 'kpi-green') + kpi('devolvida', 'kpi-red');
       // andamento por setor
       const groups = [...D.sectors.map(s => [s.id, s.name]), ['', 'Sem setor']].map(([id, name]) => ({ id, name, ns: base.filter(n => (n.sector_id || '') === id) })).filter(g => g.ns.length);
@@ -327,7 +331,7 @@
       const rows = this.f.status ? cnt(this.f.status) : base;
       const selectable = rows.filter(n => can && lsOf(n) !== 'lancada');
       this.sel = new Set([...this.sel].filter(id => selectable.some(n => n.id === id)));
-      document.getElementById('conf-table').innerHTML = `<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">${rows.length === 0 ? UI.empty('Nenhuma nota neste filtro', '✔') : `<div class="overflow-x-auto"><table class="brand-table"><thead><tr>${can ? `<th style="width:2rem"><input type="checkbox" onchange="ModConferencia.selAll(this.checked)" title="Selecionar todas"/></th>` : ''}<th>Nota / Emitente</th><th>Loja</th><th>Setor</th><th>Solicitante</th><th class="text-right">Líquido</th><th>Pagamento</th><th>Conferência</th><th class="text-center">Ações</th></tr></thead><tbody>
+      document.getElementById('conf-table').innerHTML = `<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">${rows.length === 0 ? UI.empty('Nenhuma nota neste filtro', '✔') : `<div class="overflow-x-auto"><table class="brand-table"><thead><tr>${can ? `<th style="width:2rem"><input type="checkbox" onchange="ModConferencia.selAll(this.checked)" title="Selecionar todas"/></th>` : ''}<th>Nota / Emitente</th><th>Loja</th><th>Setor</th><th>Solicitante</th><th class="text-right">Valor</th><th>Pagamento</th><th>Conferência</th><th class="text-center">Ações</th></tr></thead><tbody>
       ${rows.map(n => {
         const s = lsOf(n), pr = D.projects.find(p => p.id === n.project_id), sn = D.sectors.find(x => x.id === n.sector_id), by = D.profiles.find(p => p.id === n.checked_by)?.full_name;
         const id = esc(n.id);
@@ -336,7 +340,7 @@
         <td class="text-xs text-slate-500">${esc(pr?.name || '–')}</td><td class="text-xs text-slate-600">${esc(sn?.name || '–')}</td><td class="text-xs text-slate-600">${esc(X.requesterName(n, D.profiles) || '–')}</td>
         <td class="text-right font-mono text-sm font-bold text-emerald-700">${Fmt.money(n.net_amount)}</td><td>${UI.badge(n.status)}</td>
         <td>${lbadge(s)}${s !== 'a_lancar' && n.checked_at ? `<p class="text-[11px] text-slate-400 mt-0.5">${esc(by || '')} · ${Fmt.datetime(n.checked_at)}</p>` : ''}${s === 'devolvida' && n.launch_note ? `<p class="text-[11px] text-red-600 mt-0.5 max-w-[200px] truncate" title="${esc(n.launch_note)}">${esc(n.launch_note)}</p>` : ''}</td>
-        <td class="text-center"><div class="flex items-center justify-center gap-1 flex-wrap"><button onclick="ModNotasFiscais.openDetail('${id}')" class="text-xs px-2 py-1 rounded text-slate-600 hover:bg-slate-100" title="Detalhes">👁️</button>
+        <td class="text-center"><div class="flex items-center justify-center gap-1 flex-wrap">${n.fiscal_note_url ? `<button onclick="NotaFoto.open('${id}')" class="text-xs px-2 py-1 rounded text-brand-700 hover:bg-brand-50" title="Ver foto da nota">📷</button>` : '<span class="text-[10px] text-slate-400" title="Lançada sem foto">sem foto</span>'}<button onclick="ModNotasFiscais.openDetail('${id}')" class="text-xs px-2 py-1 rounded text-slate-600 hover:bg-slate-100" title="Detalhes">👁️</button>
           ${can && s !== 'lancada' ? `<button onclick="ModConferencia.quick('${id}','lancada')" class="text-xs px-2 py-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold" title="Marcar como Lançada">✔ Lançada</button>` : ''}
           ${can && s === 'a_lancar' ? `<button onclick="ModConferencia.quick('${id}','em_analise')" class="text-xs px-2 py-1 rounded text-blue-700 hover:bg-blue-50" title="Em análise">🔍</button>` : ''}
           ${can && (s === 'a_lancar' || s === 'em_analise') ? `<button onclick="ModConferencia.askReturn('${id}')" class="text-xs px-2 py-1 rounded text-red-600 hover:bg-red-50" title="Devolver">↩</button>` : ''}
@@ -404,7 +408,7 @@
     exportCsv() {
       const D = this.D; const rows = this._base(); if (!rows.length) { UI.toast('Nada para exportar', 'warning'); return; }
       const n2 = v => String(round2(v)).replace('.', ','), q = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-      const L = [['Nota', 'Emitente', 'Loja', 'Setor', 'Solicitante', 'Líquido', 'Pagamento', 'Conferência', 'Conferido por', 'Conferido em', 'Observação'].join(';')];
+      const L = [['Nota', 'Emitente', 'Loja', 'Setor', 'Solicitante', 'Valor', 'Pagamento', 'Conferência', 'Conferido por', 'Conferido em', 'Observação'].join(';')];
       rows.forEach(n => L.push([q(n.fiscal_note_number), q(n.emitter_name), q(D.projects.find(p => p.id === n.project_id)?.name), q(D.sectors.find(s => s.id === n.sector_id)?.name), q(X.requesterName(n, D.profiles)), n2(n.net_amount), q(STATUS_LABELS[n.status]), q(LAUNCH[lsOf(n)].l), q(D.profiles.find(p => p.id === n.checked_by)?.full_name), n.checked_at || '', q(n.launch_note)].join(';')));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + L.join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = `conferencia-${S.period || 'todos'}.csv`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -795,6 +799,139 @@
     if (box) box.insertAdjacentHTML('beforeend', `<div class="bg-white rounded-xl border border-slate-200 p-5"><h3 class="font-bold text-slate-700 text-sm mb-2">🎓 Tutorial</h3><p class="text-xs text-slate-500 mb-3">O tutorial aparece no primeiro acesso de cada usuário em cada dispositivo. Você pode revê-lo quando quiser.</p><div class="flex gap-3 flex-wrap"><button onclick="Tour.start(true)" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">▶ Rever tutorial</button><button onclick="Tour.resetAll()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Reiniciar neste dispositivo</button></div></div>`);
   };
 
+  // ═══════════ 1.9.0 · FOTO DA NOTA ═══════════
+  // A foto (ou PDF) vai para o bucket privado "notas" do Supabase; a nota guarda só o caminho em
+  // notes_fiscal.fiscal_note_url. No modo demo a imagem reduzida fica no próprio registro (data URL).
+  // SQL necessário (modo real): supabase/arf-1.9.sql
+  const NotaFoto = {
+    BUCKET: 'notas', file: null,
+    field() {
+      return `<div class="bg-white border-2 border-dashed border-brand-200 rounded-xl p-4">
+        <p class="text-xs font-bold text-brand-800 uppercase tracking-wide mb-3">📷 Foto da nota</p>
+        <div class="flex items-center gap-3 flex-wrap">
+          <label class="brand-btn bg-brand-800 text-white hover:bg-brand-700 cursor-pointer">📷 Tirar foto<input type="file" accept="image/*" capture="environment" class="hidden" onchange="NotaFoto.pick(this)" /></label>
+          <label class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 cursor-pointer">📁 Escolher arquivo<input type="file" accept="image/*,application/pdf" class="hidden" onchange="NotaFoto.pick(this)" /></label>
+          <div id="qn-photo-prev" class="text-xs text-slate-400">Nenhuma foto ainda.</div>
+        </div></div>`;
+    },
+    async shrink(f, max = 1800) {
+      try {
+        if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return f;
+        const bmp = await createImageBitmap(f);
+        const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+        if (k === 1 && f.size < 1048576) return f;
+        const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+        return b ? new File([b], 'nota.jpg', { type: 'image/jpeg' }) : f;
+      } catch { return f; }
+    },
+    async pick(input) {
+      const f0 = input.files && input.files[0]; input.value = ''; if (!f0) return;
+      if (!/^image\//.test(f0.type) && f0.type !== 'application/pdf') { UI.toast('Envie uma foto ou um PDF', 'warning'); return; }
+      const f = await this.shrink(f0, S.demoMode ? 1000 : 1800);
+      if (f.size > 20 * 1048576) { UI.toast('Arquivo muito grande (máx. 20 MB)', 'warning'); return; }
+      if (S.demoMode && f.size > 1.5 * 1048576) { UI.toast('No modo demo use uma foto menor que 1,5 MB', 'warning'); return; }
+      this.file = f; this.showPrev();
+    },
+    showPrev() {
+      const el = document.getElementById('qn-photo-prev'); if (!el) return;
+      if (!this.file) { el.innerHTML = 'Nenhuma foto ainda.'; return; }
+      const kb = Math.round(this.file.size / 1024);
+      if (this.file.type === 'application/pdf') { el.innerHTML = `<span class="text-slate-700 font-medium">📄 PDF anexado (${kb} KB)</span> <button type="button" onclick="NotaFoto.clear()" class="text-red-600 ml-2">remover</button>`; return; }
+      const u = URL.createObjectURL(this.file);
+      el.innerHTML = `<div class="flex items-center gap-2"><img src="${u}" alt="Foto da nota" class="h-16 w-16 object-cover rounded-lg border border-slate-200" /><span class="text-slate-600">✔ Foto pronta (${kb} KB)</span><button type="button" onclick="NotaFoto.clear()" class="text-red-600 ml-1">remover</button></div>`;
+    },
+    clear() { this.file = null; this.showPrev(); },
+    errHint(e) {
+      const m = String(e?.message || e || '');
+      if (/bucket|not found|row-level|policy|403|unauthori/i.test(m)) return 'Não foi possível enviar a foto: execute supabase/arf-1.9.sql no Supabase. (' + m + ')';
+      return 'Não foi possível enviar a foto: ' + m;
+    },
+    async upload(f) {
+      if (S.demoMode) return await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsDataURL(f); });
+      const ext = f.type === 'application/pdf' ? 'pdf' : (f.type === 'image/png' ? 'png' : f.type === 'image/webp' ? 'webp' : 'jpg');
+      const rnd = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
+      const path = `${S.user.id}/${new Date().toISOString().slice(0, 7)}/${rnd}.${ext}`;
+      const { error } = await S.sbClient.storage.from(this.BUCKET).upload(path, f, { contentType: f.type || 'application/octet-stream', upsert: false });
+      if (error) throw error;
+      return path;
+    },
+    async remove(ref) { if (!S.demoMode && ref && !/^(data:|https?:)/.test(ref)) await S.sbClient.storage.from(this.BUCKET).remove([ref]).catch(() => {}); },
+    async url(ref) {
+      if (!ref) return null;
+      if (/^(data:|https?:)/.test(ref)) return ref;
+      const { data, error } = await S.sbClient.storage.from(this.BUCKET).createSignedUrl(ref, 3600);
+      if (error) throw error; return data.signedUrl;
+    },
+    isPdf: ref => /\.pdf($|\?)/i.test(ref || '') || /^data:application\/pdf/.test(ref || ''),
+    detailBox(n) {
+      if (!n.fiscal_note_url) return `<div id="nf-photo-box" class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800">📷 Esta nota foi lançada sem foto.</div>`;
+      return `<div id="nf-photo-box" class="bg-white border border-slate-200 rounded-xl p-3"><div class="flex items-center justify-between mb-2"><p class="text-xs font-bold text-slate-500 uppercase tracking-wide">📷 Foto da nota</p><button onclick="NotaFoto.open('${esc(n.id)}')" class="text-xs text-blue-600 hover:underline">Abrir em tela cheia</button></div><div id="nf-photo-thumb" class="text-xs text-slate-400">Carregando…</div></div>`;
+    },
+    async fillThumb(n) {
+      const box = document.getElementById('nf-photo-box'); if (box && box.parentElement) box.parentElement.prepend(box);
+      const el = document.getElementById('nf-photo-thumb'); if (!el || !n.fiscal_note_url) return;
+      try {
+        const u = await this.url(n.fiscal_note_url);
+        el.innerHTML = this.isPdf(n.fiscal_note_url) ? `<a href="${esc(u)}" target="_blank" rel="noopener" class="brand-btn border border-slate-300 text-slate-700 hover:bg-slate-50">📄 Abrir PDF da nota</a>`
+          : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto da nota" class="max-h-72 w-auto mx-auto rounded-lg border border-slate-200" /></a>`;
+      } catch (e) { el.innerHTML = `<span class="text-red-600">${esc(this.errHint(e))}</span>`; }
+    },
+    async open(id) {
+      const { data: n } = await DB.getById('notes_fiscal', id); if (!n || !n.fiscal_note_url) { UI.toast('Esta nota não tem foto', 'info'); return; }
+      let u; try { u = await this.url(n.fiscal_note_url); } catch (e) { UI.toast(this.errHint(e), 'error', 7000); return; }
+      const w = window.open(u, '_blank', 'noopener');
+      if (!w) location.assign(u);
+    },
+  };
+  window.NotaFoto = NotaFoto;
+
+  // ═══════════ 1.9.0 · DASHBOARD ENXUTO ═══════════
+  // Centrado no fluxo real: alguém lança a nota com foto → outra pessoa lança no sistema contábil
+  // (Conferência) → alguém fiscaliza. Sem retenções, sem conciliação, sem contagem de lojas.
+  ModDashboard.render = async function () {
+    const [{ data: notes }, { data: projects }, { data: pendencies }] = await Promise.all([DB.get('notes_fiscal'), DB.get('projects'), DB.get('internal_pendencies')]);
+    const me = S.user.id, seeAll = X.canSeeConf() || RBAC.can('canApprove');
+    const act = notes.filter(n => n.status !== 'cancelada');
+    const mine = act.filter(n => n.created_by === me || n.requester_id === me);
+    const scope = seeAll ? act : mine;
+    const inP = n => !S.period || (n.competency_period || '').startsWith(S.period);
+    const cnt = s => scope.filter(n => lsOf(n) === s);
+    const aLancar = cnt('a_lancar'), analise = cnt('em_analise'), devolv = cnt('devolvida'), lancMes = cnt('lancada').filter(inP);
+    const totMes = scope.filter(inP).reduce((a, n) => a + (Number(n.gross_amount) || 0), 0);
+    const semFoto = scope.filter(n => !n.fiscal_note_url && lsOf(n) !== 'lancada').length;
+    const pendAb = pendencies.filter(x => x.status === 'aberta' || x.status === 'em_analise');
+    const recent = [...scope].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 8);
+    const go = "App.navigate(X_CONF);return false;".replace('X_CONF', X.canSeeConf() ? "'conferencia'" : "'notas-fiscais'");
+    const kpi = (label, val, sub, cls, color) => `<a href="#" onclick="${go}" class="kpi-card ${cls} block"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">${label}</p><p class="text-3xl font-black ${color} mt-1">${val}</p><p class="text-xs text-slate-400 mt-1">${sub}</p></a>`;
+    UI.render(`<div class="p-6 space-y-6 fade-in">
+<div class="flex items-center justify-between flex-wrap gap-3">
+  <div><h1 class="text-xl font-bold text-slate-800">Início</h1><p class="text-sm text-slate-500 mt-0.5">Olá, ${esc(S.user.full_name)} · ${Fmt.period(S.period)}</p></div>
+  ${RBAC.can('canCreateNote') ? `<button onclick="ModNotasFiscais.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm text-base px-5 py-3">📷 Lançar nota</button>` : ''}
+</div>
+${devolv.length ? `<a href="#" onclick="${go}" class="block bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800">↩ <b>${devolv.length}</b> nota(s) devolvida(s) ${seeAll ? 'aguardando correção' : 'para você corrigir'}. Toque para ver.</a>` : ''}
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+  ${kpi('A lançar', aLancar.length, seeAll ? 'aguardando o lançamento' : 'suas notas na fila', 'kpi-amber', 'text-amber-600')}
+  ${kpi('Em análise', analise.length, 'sendo conferidas', 'kpi-blue', 'text-brand-800')}
+  ${kpi('Lançadas no mês', lancMes.length, Fmt.period(S.period), 'kpi-green', 'text-emerald-700')}
+  ${kpi('Devolvidas', devolv.length, 'precisam de correção', 'kpi-red', 'text-red-600')}
+</div>
+<div class="grid grid-cols-2 gap-4">
+  <div class="kpi-card kpi-purple"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">Total das notas no mês</p><p class="text-2xl font-black text-slate-800 mt-1">${Fmt.money(totMes)}</p><p class="text-xs text-slate-400 mt-1">${scope.filter(inP).length} nota(s)</p></div>
+  <div class="kpi-card ${semFoto ? 'kpi-amber' : 'kpi-green'}"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">Sem foto</p><p class="text-2xl font-black ${semFoto ? 'text-amber-600' : 'text-emerald-700'} mt-1">${semFoto}</p><p class="text-xs text-slate-400 mt-1">nota(s) ainda não lançadas</p></div>
+</div>
+<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+  <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100"><h2 class="font-bold text-slate-700 text-sm">${seeAll ? 'Últimas notas' : 'Minhas últimas notas'}</h2><a href="#" onclick="${go}" class="text-xs text-blue-600 hover:underline">Ver todas →</a></div>
+  ${recent.length === 0 ? UI.empty('Nenhuma nota lançada ainda', '🧾') : `<div class="divide-y divide-slate-100">${recent.map(n => { const pr = projects.find(x => x.id === n.project_id); return `<div class="px-5 py-3 flex items-center gap-3 hover:bg-slate-50 cursor-pointer" onclick="ModNotasFiscais.openDetail('${esc(n.id)}')"><span class="text-lg" title="${n.fiscal_note_url ? 'Com foto' : 'Sem foto'}">${n.fiscal_note_url ? '📷' : '▫️'}</span><div class="flex-1 min-w-0"><p class="font-medium text-sm text-slate-800 truncate">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400 truncate">${esc(pr?.name || '–')} · ${Fmt.date(n.created_at)}</p></div><div class="text-right"><p class="font-mono text-sm font-bold text-slate-800">${Fmt.money(n.gross_amount)}</p>${lbadge(lsOf(n))}</div></div>`; }).join('')}</div>`}
+</div>
+<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+  <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100"><h2 class="font-bold text-slate-700 text-sm">Pendências abertas</h2><a href="#" onclick="App.navigate('pendencias');return false;" class="text-xs text-blue-600 hover:underline">Ver todas →</a></div>
+  ${pendAb.length === 0 ? UI.empty('Nenhuma pendência aberta', '💬') : `<div class="divide-y divide-slate-100">${pendAb.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5).map(x => `<div class="px-5 py-3 flex items-center gap-3 hover:bg-slate-50 cursor-pointer" onclick="ModPendencias.openThread('${esc(x.id)}')"><div class="w-2 h-2 rounded-full flex-shrink-0 ${x.priority === 'urgente' ? 'bg-red-500' : x.priority === 'alta' ? 'bg-amber-500' : 'bg-blue-400'}"></div><p class="flex-1 min-w-0 text-sm text-slate-700 truncate">${esc(x.subject || '–')}</p><span class="text-xs text-slate-400">${Fmt.date(x.created_at)}</span></div>`).join('')}</div>`}
+</div></div>`);
+  };
+  if (App.MODULE_MAP.dashboard) App.MODULE_MAP.dashboard.label = 'Início';
+
   // ── Registro dos módulos, menu e ganchos ───────────────────────
   App.MODULE_MAP.conferencia = { label: 'Conferência', mod: () => ModConferencia.render() };
   App.MODULE_MAP.setores = { label: 'Setores', perm: 'canManageSectors', mod: () => ModSetores.render() };
@@ -811,5 +948,5 @@
   const _ub = App.updateBadges.bind(App);
   App.updateBadges = async function () { await _ub(); await X.updateConfBadge(); };
 
-  window.ARF_EXTRAS = { version: '1.7.2' };
+  window.ARF_EXTRAS = { version: '1.9.0' };
 })();
