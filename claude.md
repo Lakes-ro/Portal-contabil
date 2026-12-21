@@ -2,6 +2,16 @@
 
 Atualizado em 2026-12-21 · app **1.9.1** · cache do SW `arf-v1.9.1` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
 
+## 2-W. Rodada 1.10.0 (2026-12-21) — pendências completas
+**Pedido:** levar para a tela Pendências as funções do arquivo `pendencias-contabeis.html` (valor etc.), com imagem e zoom.
+- **`pendencias.js`** (novo, carregado por último; estende `ModPendencias`, app.js intocado): valor (aceita soma, ex. `1.200 + 350,50`, no lugar da calculadora), conta, subconta, departamento, área, previsão e mês de encerramento; editar e excluir (quem abriu ou admin/dev); "Eu mesmo (só acompanhar)" como destinatário; rascunho automático no aparelho.
+- **Imagens/arquivos** (`PendAnexos`): câmera, seletor, Ctrl+V, arrastar; até 20 por mensagem, 20 MB cada. `pendency_messages.attachments` guarda `{path,name,type,size}`; arquivo no bucket privado `pendencias`, em `<pendência>/<usuário>/<arquivo>`. **Zoom** (`PendZoom`): roda, pinça, arrastar, duplo clique, 1:1, setas, baixar.
+- **Lista:** visão do mês, do mês, acumuladas, encerradas, histórico; busca, ordenação, totais. Pendência aberta continua aparecendo nos meses seguintes.
+- **Relatório** (`PendRel`), nomes de contas/departamentos (`pendency_codes`), anotações pessoais do mês (`period_notes`), backup e importação do .json do sistema antigo (`import_ref` evita repetir).
+- **Fora:** cadastro de funcionários do arquivo antigo (não tem ligação com pendências).
+- **SQL `supabase/arf-1.10-pendencias.sql`** (idempotente). Sem ele a tela abre, avisa, e só os campos antigos são salvos.
+- **Testes:** Playwright no modo demo e com Supabase simulado; SQL em pglite com esquema simulado. **O esquema real de `internal_pendencies` não foi conferido** (conector sem acesso ao projeto).
+
 ## 2-V. Rodada 1.9.1 (2026-12-21) — correções da auditoria de uso
 - **Conferência:** notas a lançar, em análise e devolvidas aparecem sempre, de qualquer competência; o período só filtra as lançadas (caixa "Lançadas de todos os meses").
 - **Corrigir e reenviar** (`NotaFix` em `extras.js`): quem lançou corrige emitente, CPF/CNPJ, valor, nº, loja, descrição, competência, emissão e foto de nota pendente (a lançar ou devolvida); volta para "a lançar". Botão no detalhe e lista de devolvidas com motivo no Início. Real: RPC `resubmit_note(text, jsonb)`.
@@ -96,7 +106,7 @@ Novo **`mapa.js`** (carregado depois do `extras.js`; `app.js` intocado) cria a t
 1.4.0 personalização total (`Custom`, `ModPersonalizar`, `-4.sql`) · 1.3.x papéis personalizáveis (`roles`, `ModPapeis`, `-3.sql`) · 1.2.4 auditoria completa (XSS, paginação 1000, integridade NF/Pix `-2.sql`, RBAC, SW network-first).
 
 ## 3. Arquivos
-`index.html` · `app.js` · `info.js` · `extras.js` · `mapa.js` · `imob3d.js` · `vendor/three-arf.min.js` · `sw.js` · `manifest.json` · `vercel.json` · `icons/*` · `vendor/*` · `pendencias-*.html` · `supabase/schema.sql` · `hardening-arf.sql` … `-5.sql` · `create-user.ts` (legado) · `manage-user.ts` · `AUDITORIA.md` · `claude.md`
+`index.html` · `app.js` · `info.js` · `extras.js` · `mapa.js` · `imob3d.js` · `pendencias.js` · `vendor/three-arf.min.js` · `sw.js` · `manifest.json` · `vercel.json` · `icons/*` · `vendor/*` · `pendencias-*.html` · `supabase/schema.sql` · `hardening-arf.sql` … `-5.sql` · `create-user.ts` (legado) · `manage-user.ts` · `AUDITORIA.md` · `claude.md`
 
 ## 4. Pendências conhecidas
 - Regras fiscais só no cliente (validar com contador). Tailwind Play CDN em produção (CSP só Report-Only).
