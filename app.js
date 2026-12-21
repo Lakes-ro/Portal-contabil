@@ -296,7 +296,8 @@ const DB={
     if(error)throw this._err(error,`Excluir ${t}`);
     return{error:null};
   },
-  computeNote(n){const tx=round2((n.iss_withheld||0)+(n.irrf_withheld||0)+(n.pis_withheld||0)+(n.cofins_withheld||0)+(n.csll_withheld||0)+(n.inss_withheld||0));return{...n,tax_withheld:tx,net_amount:round2((n.gross_amount||0)-tx)};}
+  // 1.9.0: o sistema não calcula retenções (a nota é só centralizada e lançada em outro sistema) → valor a pagar = valor da nota
+  computeNote(n){return{...n,tax_withheld:0,net_amount:round2(n.gross_amount||0)};}
 };
 
 const Favs={
@@ -331,29 +332,16 @@ const Fmt={
 
 function round2(v){return Math.round((v+Number.EPSILON)*100)/100;}
 
+// 1.9.0: retenções de impostos desligadas. FiscalEngine mantém a mesma interface,
+// mas devolve tudo zerado e mostra só o valor da nota.
 const FiscalEngine={
-  calcIRRFProgressive(g){for(const b of IRRF_TABLE){if(g<=b.max)return Math.max(0,g*b.rate-b.deduction);}return 0;},
   calculate(emitterType,grossAmount){
-    const r=TAX_RULES[emitterType];if(!r)return null;
-    const g=Number(grossAmount)||0;
-    const res={emitter_type:emitterType,gross_amount:g,iss_rate:r.iss,iss_withheld:0,irrf_rate:r.irrf,irrf_withheld:0,pis_rate:r.pis,pis_withheld:0,cofins_rate:r.cofins,cofins_withheld:0,csll_rate:r.csll,csll_withheld:0,inss_rate:r.inss,inss_withheld:0,note:r.note};
-    if(r.retain_iss)res.iss_withheld=round2(g*r.iss/100);
-    if(r.retain_pcc){res.pis_withheld=round2(g*r.pis/100);res.cofins_withheld=round2(g*r.cofins/100);res.csll_withheld=round2(g*r.csll/100);}
-    if(r.retain_irrf){res.irrf_withheld=r.irrf_progressive?round2(this.calcIRRFProgressive(g)):round2(g*r.irrf/100);if(r.irrf_progressive&&g>0)res.irrf_rate=round2((res.irrf_withheld/g)*100);}
-    if(r.retain_inss)res.inss_withheld=round2(g*r.inss/100);
-    res.tax_withheld=round2(res.iss_withheld+res.irrf_withheld+res.pis_withheld+res.cofins_withheld+res.csll_withheld+res.inss_withheld);
-    res.net_amount=round2(g-res.tax_withheld);
-    return res;
+    const g=round2(Number(grossAmount)||0);
+    return{emitter_type:emitterType,gross_amount:g,iss_rate:0,iss_withheld:0,irrf_rate:0,irrf_withheld:0,pis_rate:0,pis_withheld:0,cofins_rate:0,cofins_withheld:0,csll_rate:0,csll_withheld:0,inss_rate:0,inss_withheld:0,tax_withheld:0,net_amount:g,note:''};
   },
   renderBreakdown(c){
     if(!c)return'';
-    const rows=[['ISS',c.iss_rate,c.iss_withheld],['IRRF',c.irrf_rate,c.irrf_withheld],['PIS',c.pis_rate,c.pis_withheld],['COFINS',c.cofins_rate,c.cofins_withheld],['CSLL',c.csll_rate,c.csll_withheld],['INSS',c.inss_rate,c.inss_withheld]].filter(r=>r[2]>0);
-    return`<div class="bg-slate-50 rounded-xl p-4 border border-slate-200 mt-3"><p class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">⚖️ Motor Fiscal — Retenções Calculadas</p>
-    <table class="w-full text-sm"><tr><td class="py-1 font-semibold text-slate-700">Valor Bruto</td><td></td><td class="py-1 text-right font-bold text-slate-800">${Fmt.money(c.gross_amount)}</td></tr>
-    ${rows.map(([n,rate,v])=>`<tr><td class="py-0.5 text-slate-600">${n}</td><td class="py-0.5 text-right text-slate-400 pr-4">${Fmt.pct(rate)}</td><td class="py-0.5 text-right text-red-600 font-medium">– ${Fmt.money(v)}</td></tr>`).join('')}
-    <tr class="border-t border-slate-300"><td class="pt-2 font-bold text-red-700">Total Retido</td><td></td><td class="pt-2 text-right font-bold text-red-700">– ${Fmt.money(c.tax_withheld)}</td></tr>
-    <tr><td class="py-1 font-bold text-emerald-700 text-base">Valor Líquido a Pagar</td><td></td><td class="py-1 text-right font-black text-emerald-700 text-lg">${Fmt.money(c.net_amount)}</td></tr>
-    </table><p class="text-xs text-slate-400 mt-2">${c.note||''}</p></div>`;
+    return`<div class="bg-slate-50 rounded-xl p-4 border border-slate-200 mt-3 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-slate-600">Valor da nota</p><p class="text-2xl font-black text-slate-800">${Fmt.money(c.gross_amount)}</p></div>`;
   }
 };
 
@@ -607,9 +595,9 @@ const ModNotasFiscais={
     const{data:notes}=await DB.get('notes_fiscal');const{data:projects}=await DB.get('projects');
     const fil=notes.filter(n=>!S.period||n.competency_period?.startsWith(S.period)).map(n=>DB.computeNote(n)).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
     UI.render(`<div class="p-6 fade-in"><div class="flex items-center justify-between mb-5 flex-wrap gap-3"><div><h1 class="text-xl font-bold text-slate-800">Notas Fiscais</h1><p class="text-sm text-slate-500">${fil.length} nota(s) — ${Fmt.period(S.period)}</p></div>${RBAC.can('canCreateNote')?`<button onclick="ModNotasFiscais.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm">+ Nova Nota Fiscal</button>`:''}</div>
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">${[['Bruto',fil.filter(n=>n.status!=='cancelada').reduce((a,n)=>a+n.gross_amount,0),'text-slate-700'],['Retido',fil.filter(n=>n.status!=='cancelada').reduce((a,n)=>a+n.tax_withheld,0),'text-red-600'],['Líquido',fil.filter(n=>n.status!=='cancelada').reduce((a,n)=>a+n.net_amount,0),'text-emerald-700'],['Pend. Pag.',fil.filter(n=>n.status==='pix_gerado'||n.status==='aprovada').reduce((a,n)=>a+n.net_amount,0),'text-amber-600']].map(([l,v,c])=>`<div class="bg-white rounded-lg border border-slate-200 px-4 py-3"><p class="text-xs text-slate-500 uppercase tracking-wide font-semibold">${l}</p><p class="font-bold ${c} mt-1 text-lg">${Fmt.money(v)}</p></div>`).join('')}</div>
-    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">${fil.length===0?UI.empty('Nenhuma nota no período','🧾'):`<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>NF / Emitente</th><th>Regime</th><th>Loja</th><th class="text-right">Bruto</th><th class="text-right">Retido</th><th class="text-right">Líquido</th><th>Status</th><th class="text-center">Ações</th></tr></thead><tbody>
-    ${fil.map(n=>{const pr=projects.find(x=>x.id===n.project_id);return`<tr><td><p class="font-semibold text-slate-800 text-sm">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400">${esc(n.fiscal_note_number||'–')} · ${Fmt.date(n.issue_date)}</p></td><td><span class="text-xs bg-slate-100 px-2 py-0.5 rounded font-medium text-slate-600">${EMITTER_LABELS[n.emitter_type]||n.emitter_type}</span></td><td class="text-xs text-slate-500 max-w-[120px] truncate">${esc(pr?.name||'–')}</td><td class="text-right font-mono text-sm">${Fmt.money(n.gross_amount)}</td><td class="text-right font-mono text-sm text-red-600">–${Fmt.money(n.tax_withheld)}</td><td class="text-right font-mono text-sm font-bold text-emerald-700">${Fmt.money(n.net_amount)}</td><td>${UI.badge(n.status)}</td><td class="text-center"><div class="flex items-center justify-center gap-1"><button onclick="ModNotasFiscais.openDetail('${n.id}')" class="text-xs px-2 py-1 rounded text-slate-600 hover:bg-slate-100" title="Detalhes">👁️</button>${n.status==='pendente'&&RBAC.can('canApprove')?`<button onclick="ModNotasFiscais.approve('${n.id}')" class="text-xs px-2 py-1 rounded text-emerald-700 hover:bg-emerald-50" title="Aprovar">✅</button>`:''}${n.status==='aprovada'&&RBAC.can('canApprove')?`<button onclick="ModNotasFiscais.generatePix('${n.id}')" class="text-xs px-2 py-1 rounded text-blue-700 hover:bg-blue-50" title="Gerar Pix">🏦</button>`:''}${n.status==='pix_gerado'?`<button onclick="ModNotasFiscais.openPixModal('${n.id}')" class="text-xs px-2 py-1 rounded text-indigo-700 hover:bg-indigo-50" title="Ver Pix">📱</button>`:''}</div></td></tr>`;}).join('')}
+    <div class="grid grid-cols-2 gap-3 mb-5">${[['Total das notas',fil.filter(n=>n.status!=='cancelada').reduce((a,n)=>a+n.gross_amount,0),'text-slate-700'],['Pend. Pag.',fil.filter(n=>n.status==='pix_gerado'||n.status==='aprovada').reduce((a,n)=>a+n.net_amount,0),'text-amber-600']].map(([l,v,c])=>`<div class="bg-white rounded-lg border border-slate-200 px-4 py-3"><p class="text-xs text-slate-500 uppercase tracking-wide font-semibold">${l}</p><p class="font-bold ${c} mt-1 text-lg">${Fmt.money(v)}</p></div>`).join('')}</div>
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">${fil.length===0?UI.empty('Nenhuma nota no período','🧾'):`<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>NF / Emitente</th><th>Loja</th><th class="text-right">Valor</th><th>Status</th><th class="text-center">Ações</th></tr></thead><tbody>
+    ${fil.map(n=>{const pr=projects.find(x=>x.id===n.project_id);return`<tr><td><p class="font-semibold text-slate-800 text-sm">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400">${esc(n.fiscal_note_number||'–')} · ${Fmt.date(n.issue_date)}</p></td><td class="text-xs text-slate-500 max-w-[120px] truncate">${esc(pr?.name||'–')}</td><td class="text-right font-mono text-sm font-bold text-slate-800">${Fmt.money(n.gross_amount)}</td><td>${UI.badge(n.status)}</td><td class="text-center"><div class="flex items-center justify-center gap-1"><button onclick="ModNotasFiscais.openDetail('${n.id}')" class="text-xs px-2 py-1 rounded text-slate-600 hover:bg-slate-100" title="Detalhes">👁️</button>${n.status==='pendente'&&RBAC.can('canApprove')?`<button onclick="ModNotasFiscais.approve('${n.id}')" class="text-xs px-2 py-1 rounded text-emerald-700 hover:bg-emerald-50" title="Aprovar">✅</button>`:''}${n.status==='aprovada'&&RBAC.can('canApprove')?`<button onclick="ModNotasFiscais.generatePix('${n.id}')" class="text-xs px-2 py-1 rounded text-blue-700 hover:bg-blue-50" title="Gerar Pix">🏦</button>`:''}${n.status==='pix_gerado'?`<button onclick="ModNotasFiscais.openPixModal('${n.id}')" class="text-xs px-2 py-1 rounded text-indigo-700 hover:bg-indigo-50" title="Ver Pix">📱</button>`:''}</div></td></tr>`;}).join('')}
     </tbody></table></div>`}</div></div>`);
   },
   async openNew(preProj=''){
@@ -706,7 +694,7 @@ const ModNotasFiscais={
   async settleDivergence(id){
     if(!RBAC.can('canApprove')){UI.toast('Sem permissão','error');return;}
     const{data:note}=await DB.getById('notes_fiscal',id);if(!note)return;const n=DB.computeNote(note);
-    UI.openModal({title:'✅ Registrar pagamento (divergência)',size:'max-w-md',body:`<div class="space-y-3"><p class="text-sm text-slate-600">Líquido esperado: <b>${Fmt.money(n.net_amount)}</b></p><div><label class="brand-label">Valor efetivamente pago (R$) *</label><input id="dv-paid" type="number" min="0.01" step="0.01" class="brand-input" value="${esc(n.net_amount)}"/></div></div>`,
+    UI.openModal({title:'✅ Registrar pagamento (divergência)',size:'max-w-md',body:`<div class="space-y-3"><p class="text-sm text-slate-600">Valor esperado: <b>${Fmt.money(n.net_amount)}</b></p><div><label class="brand-label">Valor efetivamente pago (R$) *</label><input id="dv-paid" type="number" min="0.01" step="0.01" class="brand-input" value="${esc(n.net_amount)}"/></div></div>`,
       footer:`<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="ModNotasFiscais.saveSettleDivergence('${esc(id)}')" class="brand-btn bg-emerald-600 text-white hover:bg-emerald-700">Registrar</button>`});
   },
   async saveSettleDivergence(id){
@@ -719,7 +707,7 @@ const ModNotasFiscais={
     const{data:note}=await DB.getById('notes_fiscal',id);if(!note)return;const n=DB.computeNote(note);
     const{data:projects}=await DB.get('projects');const pr=projects.find(x=>x.id===n.project_id);
     UI.openModal({title:`🧾 ${n.emitter_name}`,size:'max-w-2xl',body:`<div class="space-y-4">
-      <div class="flex items-center gap-3 flex-wrap">${UI.badge(n.status)}<span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded">${EMITTER_LABELS[n.emitter_type]||n.emitter_type}</span><span class="text-xs text-slate-400">${Fmt.period(n.competency_period?.substring(0,7))}</span></div>
+      <div class="flex items-center gap-3 flex-wrap">${UI.badge(n.status)}<span class="text-xs text-slate-400">${Fmt.period(n.competency_period?.substring(0,7))}</span></div>
       <div class="grid grid-cols-2 gap-4"><div><p class="brand-label">Emitente</p><p class="text-sm font-semibold">${esc(n.emitter_name)}</p></div><div><p class="brand-label">CPF/CNPJ</p><p class="text-sm">${esc(Fmt.cnpj(n.emitter_cnpj))}</p></div><div><p class="brand-label">Serviço</p><p class="text-sm">${esc(n.service_description||'–')}</p></div><div><p class="brand-label">Loja</p><p class="text-sm">${esc(pr?.name||'–')}</p></div><div><p class="brand-label">Emissão</p><p class="text-sm">${Fmt.date(n.issue_date)}</p></div><div><p class="brand-label">Vencimento</p><p class="text-sm">${Fmt.date(n.due_date)}</p></div></div>
       ${FiscalEngine.renderBreakdown(n)}
       ${n.tx_id?`<div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4"><p class="text-xs font-bold text-indigo-600 uppercase tracking-wide mb-1">TxId Pix</p><p class="font-mono text-xs text-indigo-800 break-all">${esc(n.tx_id)}</p></div>`:''}
@@ -730,7 +718,7 @@ const ModNotasFiscais={
   async openPixModal(id){
     const{data:note}=await DB.getById('notes_fiscal',id);if(!note)return;const n=DB.computeNote(note);
     UI.openModal({title:'🏦 Pix — QR Code e Copia e Cola',size:'max-w-lg',body:`<div class="space-y-4 text-center">
-      <div class="bg-emerald-50 rounded-xl p-4 border border-emerald-200"><p class="text-xs text-emerald-600 font-semibold mb-1">Valor Líquido a Pagar</p><p class="text-3xl font-black text-emerald-700">${Fmt.money(n.net_amount)}</p><p class="text-xs text-emerald-500 mt-1">${esc(n.emitter_name)}</p></div>
+      <div class="bg-emerald-50 rounded-xl p-4 border border-emerald-200"><p class="text-xs text-emerald-600 font-semibold mb-1">Valor a Pagar</p><p class="text-3xl font-black text-emerald-700">${Fmt.money(n.net_amount)}</p><p class="text-xs text-emerald-500 mt-1">${esc(n.emitter_name)}</p></div>
       <div id="pix-qr-code" class="flex justify-center py-2"></div>
       <div class="text-left"><p class="text-xs text-slate-500 font-semibold mb-2">Pix Copia e Cola (EMV)</p><div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><p id="pix-payload-text" class="font-mono text-xs text-slate-700 break-all leading-relaxed">${esc(n.pix_payload||'Payload indisponível')}</p><button onclick="navigator.clipboard.writeText(document.getElementById('pix-payload-text').textContent).then(()=>UI.toast('📋 Copiado!','success'))" class="mt-2 text-xs text-blue-600 hover:underline">📋 Copiar código</button></div></div>
       <div class="bg-indigo-50 rounded-lg p-3 border border-indigo-200 text-left"><p class="text-xs font-bold text-indigo-700 mb-1">TxId</p><p class="font-mono text-xs text-indigo-600 break-all">${esc(n.tx_id||'–')}</p></div>
@@ -870,11 +858,11 @@ const ModRelatorio={
     const fil=notes.filter(n=>(!S.period||n.competency_period?.startsWith(S.period))&&n.status!=='cancelada').map(n=>DB.computeNote(n));
     const byProj=projects.map(p=>{const pn=fil.filter(n=>n.project_id===p.id);return{...p,notes:pn,bruto:pn.reduce((a,n)=>a+n.gross_amount,0),retido:pn.reduce((a,n)=>a+n.tax_withheld,0),liq:pn.reduce((a,n)=>a+n.net_amount,0),pago:pn.filter(n=>n.status==='pago_conciliado').reduce((a,n)=>a+(n.paid_amount||0),0)};}).filter(p=>p.notes.length>0);
     UI.render(`<div class="p-6 fade-in"><div class="flex items-center justify-between mb-5 flex-wrap gap-3"><div><h1 class="text-xl font-bold text-slate-800">Balancete Mensal</h1><p class="text-sm text-slate-500">Período: ${Fmt.period(S.period)}</p></div><button onclick="window.print()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">🖨️ Imprimir</button></div>
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">${[['Total Bruto',fil.reduce((a,n)=>a+n.gross_amount,0),'text-slate-700'],['Total Retido',fil.reduce((a,n)=>a+n.tax_withheld,0),'text-red-600'],['Total Líquido',fil.reduce((a,n)=>a+n.net_amount,0),'text-emerald-700'],['Total Pago',fil.filter(n=>n.status==='pago_conciliado').reduce((a,n)=>a+(n.paid_amount||0),0),'text-blue-700']].map(([l,v,c])=>`<div class="bg-white rounded-xl border border-slate-200 p-4"><p class="text-xs text-slate-500 uppercase tracking-wide font-semibold">${l}</p><p class="text-xl font-black ${c} mt-1">${Fmt.money(v)}</p></div>`).join('')}</div>
+    <div class="grid grid-cols-2 gap-4 mb-5">${[['Total das notas',fil.reduce((a,n)=>a+n.gross_amount,0),'text-slate-700'],['Total Pago',fil.filter(n=>n.status==='pago_conciliado').reduce((a,n)=>a+(n.paid_amount||0),0),'text-blue-700']].map(([l,v,c])=>`<div class="bg-white rounded-xl border border-slate-200 p-4"><p class="text-xs text-slate-500 uppercase tracking-wide font-semibold">${l}</p><p class="text-xl font-black ${c} mt-1">${Fmt.money(v)}</p></div>`).join('')}</div>
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden"><div class="px-5 py-3 bg-slate-50 border-b border-slate-200"><h2 class="font-bold text-slate-700 text-sm">Detalhamento por Loja</h2></div>
-    ${byProj.length===0?UI.empty('Nenhum lançamento no período','📋'):`<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>Loja</th><th>Tipo</th><th class="text-center">NFs</th><th class="text-right">Bruto</th><th class="text-right">Retido</th><th class="text-right">Líquido</th><th class="text-right">Pago</th></tr></thead><tbody>
-    ${byProj.map(p=>`<tr><td><p class="font-semibold text-slate-800 text-sm">${esc(p.name)}</p><p class="text-xs text-slate-400">${esc(p.code||'–')}</p></td><td><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${p.type==='Livre'?'bg-blue-100 text-blue-700':'bg-purple-100 text-purple-700'}">${esc(p.type)}</span></td><td class="text-center">${p.notes.length}</td><td class="text-right font-mono text-sm">${Fmt.money(p.bruto)}</td><td class="text-right font-mono text-sm text-red-600">–${Fmt.money(p.retido)}</td><td class="text-right font-mono text-sm font-bold text-emerald-700">${Fmt.money(p.liq)}</td><td class="text-right font-mono text-sm text-blue-700">${Fmt.money(p.pago)}</td></tr>`).join('')}
-    <tr class="bg-slate-50 font-bold border-t-2 border-slate-300"><td colspan="3" class="font-bold text-slate-700 py-3">TOTAL GERAL</td><td class="text-right font-mono text-sm">${Fmt.money(byProj.reduce((a,p)=>a+p.bruto,0))}</td><td class="text-right font-mono text-sm text-red-600">–${Fmt.money(byProj.reduce((a,p)=>a+p.retido,0))}</td><td class="text-right font-mono text-sm text-emerald-700">${Fmt.money(byProj.reduce((a,p)=>a+p.liq,0))}</td><td class="text-right font-mono text-sm text-blue-700">${Fmt.money(byProj.reduce((a,p)=>a+p.pago,0))}</td></tr>
+    ${byProj.length===0?UI.empty('Nenhum lançamento no período','📋'):`<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>Loja</th><th>Tipo</th><th class="text-center">NFs</th><th class="text-right">Valor</th><th class="text-right">Pago</th></tr></thead><tbody>
+    ${byProj.map(p=>`<tr><td><p class="font-semibold text-slate-800 text-sm">${esc(p.name)}</p><p class="text-xs text-slate-400">${esc(p.code||'–')}</p></td><td><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${p.type==='Livre'?'bg-blue-100 text-blue-700':'bg-purple-100 text-purple-700'}">${esc(p.type)}</span></td><td class="text-center">${p.notes.length}</td><td class="text-right font-mono text-sm font-bold text-slate-800">${Fmt.money(p.bruto)}</td><td class="text-right font-mono text-sm text-blue-700">${Fmt.money(p.pago)}</td></tr>`).join('')}
+    <tr class="bg-slate-50 font-bold border-t-2 border-slate-300"><td colspan="3" class="font-bold text-slate-700 py-3">TOTAL GERAL</td><td class="text-right font-mono text-sm">${Fmt.money(byProj.reduce((a,p)=>a+p.bruto,0))}</td><td class="text-right font-mono text-sm text-blue-700">${Fmt.money(byProj.reduce((a,p)=>a+p.pago,0))}</td></tr>
     </tbody></table></div>`}</div></div>`);
   }
 };
@@ -1381,7 +1369,7 @@ const App={
         <p class="font-bold text-slate-800">ARF – Gestão Contábil e Operacional</p>
         <p class="text-sm text-slate-500">v1.2.4 · ITG 2002 Compatível</p>
         <div class="bg-slate-50 rounded-xl p-4 text-left text-xs text-slate-600 space-y-1.5">
-          <p>⚖️ Motor Fiscal (MEI, Simples, LP, LR, PF)</p><p>🏦 Pix EMV com TxId e QR Code</p><p>💬 Comunicação Interna Estruturada</p><p>🔐 RBAC — 5 papéis + RLS no Supabase</p><p>📱 PWA Instalável — offline-capable</p>
+          <p>📷 Foto da nota anexada ao lançamento</p><p>🏦 Pix EMV com TxId e QR Code</p><p>💬 Comunicação Interna Estruturada</p><p>🔐 RBAC — 5 papéis + RLS no Supabase</p><p>📱 PWA Instalável — offline-capable</p>
         </div>
         <p class="text-xs text-slate-400">${S.demoMode?'Modo Demo · dados em localStorage':'Conectado ao Supabase'}</p></div>`,
       footer:`<button onclick="UI.closeModal()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 w-full justify-center">Fechar</button>`});

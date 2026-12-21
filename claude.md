@@ -1,6 +1,14 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-19 · app **1.8.0** · cache do SW `arf-v1.8.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-20 · app **1.9.0** · cache do SW `arf-v1.9.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## 2-U. Rodada 1.9.0 (2026-12-20) — limpeza para o lançamento + foto da nota
+Fluxo real (Gama): **uma pessoa fotografa e lança a nota → outra recebe e lança no sistema contábil externo (Conferência) → uma terceira fiscaliza.** O app só centraliza.
+- **Retenções desligadas:** `FiscalEngine.calculate` devolve tudo zerado e `renderBreakdown` mostra só "Valor da nota"; `DB.computeNote` → `net_amount = gross_amount`. Saíram as colunas/KPIs Retido/Líquido/Regime das Notas, do Balancete e da Conferência; o formulário rápido não pede mais regime (grava `pessoa_fisica` p/ CPF, `simples` p/ CNPJ só por compatibilidade). `TAX_RULES`/`IRRF_TABLE` ficaram no app.js sem uso. Tabelas RPA (Info) mantidas.
+- **Dashboard → "Início"** (`ModDashboard.render` substituído em `extras.js`): botão 📷 Lançar nota, aviso de devolvidas, KPIs A lançar / Em análise / Lançadas no mês / Devolvidas, total do mês, notas sem foto, últimas notas (com 📷 e status de conferência) e pendências abertas. Quem não tem `canViewAllNotes/canCheckNotes/canApprove` vê só as próprias notas. Saíram Lojas Ativas, Total Retenções, A pagar líquido e Pago conciliado.
+- **Foto da nota** (`NotaFoto` em `extras.js`): "📷 Tirar foto" (câmera) ou "📁 Escolher arquivo" (imagem/PDF) no topo do Lançar nota; foto reduzida a 1800 px JPEG 82%. Modo real: bucket privado **`notas`**, caminho `<uid>/<aaaa-mm>/<uuid>.<ext>` gravado em `notes_fiscal.fiscal_note_url` (coluna já existia); URL assinada de 1 h. Demo: data URL (1000 px). Detalhe da nota mostra a foto no topo; Conferência tem botão 📷 ou "sem foto". A foto é opcional.
+- **SQL `supabase/arf-1.9.sql`** (idempotente): bucket `notas` (20 MB, imagens/PDF) + políticas de storage (ver: canViewAllNotes/canCheckNotes/canApprove, quem enviou ou solicitante; enviar: canCreateNote na própria pasta; apagar: autor ou admin) + apaga as **3 pendências de teste** de out/2026 (por id).
+- **Testes (Playwright, demo, 390 px e 1280 px):** lançar nota com foto, valor sem retenção, Início, detalhe com foto, Conferência, Notas, Balancete, Pix; sem erros JS. **Não testado:** modo real (bucket `notas`) e câmera de celular de verdade.
 
 ## 2-T. Rodada 1.8.0 (2026-12-19) — Imobilizado 3D (vistoria das lojas)
 Novo **`imob3d.js`** (depois do `mapa.js`; `app.js` intocado) cria a tela **🧊 Imobilizado 3D** (menu, abaixo de Imobilizado; botão "🧊 Ver em 3D" na tela Imobilizado). Ver = `canViewReports`; editar = `canManageAssets`.
