@@ -1,6 +1,6 @@
 'use strict';
 // ================================================================
-// ARF - extras.js  |  v1.9.0  (carregar DEPOIS de app.js e info.js)
+// ARF - extras.js  |  v1.9.1  (carregar DEPOIS de app.js e info.js)
 // Lançamento rápido com setor + solicitante · Conferência ("Lançada") · Setores
 // · Usuários (CRUD fácil, delegável) · papel Desenvolvedor · novas permissões
 // · Demo com troca de perfil · Tutorial de primeiro acesso (por usuário + dispositivo).
@@ -151,7 +151,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div><label class="brand-label" for="qn-sector">Setor da compra ${this._need ? '*' : ''}</label>
               <select id="qn-sector" class="brand-input"><option value="">Selecione…</option>${actS.map(s => `<option value="${esc(s.id)}" ${s.id === me.sector_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-            <div><label class="brand-label" for="qn-req">Solicitante (quem pediu) *</label>${X.reqFields('qn', profiles, '', '')}</div>
+            <div><label class="brand-label" for="qn-req">Solicitante (quem pediu) *</label>${X.reqFields('qn', profiles, (profiles || []).some(p => p.id === S.user.id && p.is_active !== false) ? S.user.id : '', '')}</div>
           </div></div>
         <div><p class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3 pb-2 border-b">Nota</p>
           <div class="grid grid-cols-2 gap-4">
@@ -159,6 +159,7 @@
             <div><label class="brand-label" for="qn-cnpj">CPF / CNPJ *</label><input id="qn-cnpj" class="brand-input font-mono" inputmode="numeric" maxlength="18" autocomplete="off" /></div>
             <div><label class="brand-label" for="qn-gross">Valor da nota (R$) *</label><input id="qn-gross" type="number" min="0.01" step="0.01" inputmode="decimal" class="brand-input" /></div>
             <div><label class="brand-label" for="qn-num">Nº da nota</label><input id="qn-num" class="brand-input" maxlength="60" /></div>
+            <div class="col-span-2"><label class="brand-label" for="qn-desc">Descrição (o que foi comprado e para quê)</label><textarea id="qn-desc" class="brand-input h-20 resize-y" maxlength="1000" placeholder="Ex: 20 resmas de papel para a secretaria da loja de Macaé"></textarea></div>
           </div></div>
         <div><p class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3 pb-2 border-b">Vinculação</p>
           <div class="grid grid-cols-2 gap-4">
@@ -168,8 +169,7 @@
           </div></div>
         <details class="border border-slate-200 rounded-lg"><summary class="px-4 py-2 text-sm text-slate-600 cursor-pointer select-none">Mais detalhes (opcional)</summary>
           <div class="grid grid-cols-2 gap-4 p-4 pt-2">
-            <div class="col-span-2"><label class="brand-label" for="qn-desc">Descrição do serviço / compra</label><input id="qn-desc" class="brand-input" maxlength="300" /></div>
-            <div><label class="brand-label" for="qn-issue">Data de emissão</label><input id="qn-issue" type="date" class="brand-input" value="${today}" /></div>
+                        <div><label class="brand-label" for="qn-issue">Data de emissão</label><input id="qn-issue" type="date" class="brand-input" value="${today}" /></div>
             <div><label class="brand-label" for="qn-due">Vencimento</label><input id="qn-due" type="date" class="brand-input" /></div>
           </div></details>
         <p class="text-xs text-slate-400">Dica: <b>Ctrl+Enter</b> lança a nota. Use “Salvar e lançar outra” para entrar várias notas seguidas (setor, solicitante, loja e período se mantêm).</p></div>`,
@@ -276,7 +276,7 @@
       <div class="grid grid-cols-2 gap-3"><div><p class="brand-label">Setor</p><p class="text-sm text-slate-700">${esc(sname)}</p></div><div><p class="brand-label">Solicitante</p><p class="text-sm text-slate-700">${esc(rname)}</p></div>
       ${s !== 'a_lancar' && n.checked_at ? `<div><p class="brand-label">Conferido por</p><p class="text-sm text-slate-700">${esc(by || '–')} · ${Fmt.datetime(n.checked_at)}</p></div>` : ''}
       ${n.launch_note ? `<div class="col-span-2"><p class="brand-label">Observação</p><p class="text-sm text-slate-700 whitespace-pre-wrap">${esc(n.launch_note)}</p></div>` : ''}</div>
-      <div class="flex gap-2 flex-wrap mt-3">${can && s !== 'lancada' ? btn('lancada', '✔ Marcar como Lançada', 'bg-emerald-600 text-white hover:bg-emerald-700') : ''}${can && s !== 'em_analise' && s !== 'lancada' ? btn('em_analise', '🔍 Em análise', 'border border-blue-300 text-blue-700 hover:bg-blue-50') : ''}${can && ['a_lancar', 'em_analise'].includes(s) ? btn('devolvida', '↩ Devolver', 'border border-red-300 text-red-600 hover:bg-red-50') : ''}${can && s === 'lancada' ? btn('a_lancar', '↺ Reabrir conferência', 'border border-slate-300 text-slate-600 hover:bg-slate-50') : ''}${n.status !== 'cancelada' && X.canEditOrigin(n) && s !== 'lancada' ? `<button onclick="ModConferencia.editOrigin('${esc(id)}')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 text-xs">✏️ Alterar origem</button>` : ''}</div></div>`);
+      <div class="flex gap-2 flex-wrap mt-3">${can && s !== 'lancada' ? btn('lancada', '✔ Marcar como Lançada', 'bg-emerald-600 text-white hover:bg-emerald-700') : ''}${can && s !== 'em_analise' && s !== 'lancada' ? btn('em_analise', '🔍 Em análise', 'border border-blue-300 text-blue-700 hover:bg-blue-50') : ''}${can && ['a_lancar', 'em_analise'].includes(s) ? btn('devolvida', '↩ Devolver', 'border border-red-300 text-red-600 hover:bg-red-50') : ''}${can && s === 'lancada' ? btn('a_lancar', '↺ Reabrir conferência', 'border border-slate-300 text-slate-600 hover:bg-slate-50') : ''}${n.status !== 'cancelada' && X.canEditOrigin(n) && s !== 'lancada' ? `<button onclick="ModConferencia.editOrigin('${esc(id)}')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 text-xs">✏️ Alterar origem</button>` : ''}${NotaFix.canFix(n) ? `<button onclick="NotaFix.open('${esc(id)}')" class="brand-btn ${s === 'devolvida' ? 'bg-red-600 text-white hover:bg-red-700' : 'border border-slate-300 text-slate-600 hover:bg-slate-50'} text-xs">✏️ ${s === 'devolvida' ? 'Corrigir e reenviar' : 'Corrigir nota'}</button>` : ''}</div></div>`);
     NotaFoto.fillThumb(n);
   };
 
@@ -303,7 +303,8 @@
           <select class="brand-input" style="width:auto" onchange="ModConferencia.setF('sector',this.value)"><option value="">Todos os setores</option>${sOpts}</select>
           <select class="brand-input" style="width:auto" onchange="ModConferencia.setF('req',this.value)"><option value="">Todos os solicitantes</option>${people.map(([k, v]) => `<option value="${esc(k)}" ${k === this.f.req ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
           <input class="brand-input" style="width:16rem" placeholder="Buscar emitente, nº, loja…" value="${esc(this.f.q)}" oninput="ModConferencia.setF('q',this.value)" />
-          <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" ${this.f.all ? 'checked' : ''} onchange="ModConferencia.setF('all',this.checked)"/> Todos os períodos</label></div>
+          <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" ${this.f.all ? 'checked' : ''} onchange="ModConferencia.setF('all',this.checked)"/> Lançadas de todos os meses</label></div>
+        <p class="text-xs text-slate-400 -mt-2 mb-3">Notas a lançar, em análise e devolvidas aparecem sempre, de qualquer mês. As lançadas seguem o período escolhido no menu.</p>
         <div id="conf-bulk"></div><div id="conf-table"></div></div>`);
       this.draw();
     },
@@ -311,7 +312,7 @@
     toggleStatus(s) { this.f.status = this.f.status === s ? '' : s; this.draw(); },
     _base() {
       const D = this.D, q = this.f.q.trim().toLowerCase();
-      return D.notes.filter(n => n.status !== 'cancelada' && (this.f.all || !S.period || (n.competency_period || '').startsWith(S.period))
+      return D.notes.filter(n => n.status !== 'cancelada' && (this.f.all || !S.period || lsOf(n) !== 'lancada' || (n.competency_period || '').startsWith(S.period))
         && (!this.f.sector || n.sector_id === this.f.sector)
         && (!this.f.req || (n.requester_id || ('n:' + (n.requester_name || ''))) === this.f.req)
         && (!q || `${n.emitter_name || ''} ${n.fiscal_note_number || ''} ${D.projects.find(p => p.id === n.project_id)?.name || ''} ${X.requesterName(n, D.profiles)}`.toLowerCase().includes(q)))
@@ -336,11 +337,11 @@
         const s = lsOf(n), pr = D.projects.find(p => p.id === n.project_id), sn = D.sectors.find(x => x.id === n.sector_id), by = D.profiles.find(p => p.id === n.checked_by)?.full_name;
         const id = esc(n.id);
         return `<tr><td>${can && s !== 'lancada' ? `<input type="checkbox" class="conf-ck" data-id="${id}" ${this.sel.has(n.id) ? 'checked' : ''} onchange="ModConferencia.pick('${id}',this.checked)"/>` : ''}</td>
-        <td><p class="font-semibold text-slate-800 text-sm">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400">${esc(n.fiscal_note_number || '–')} · ${Fmt.date(n.issue_date)}</p></td>
+        <td><p class="font-semibold text-slate-800 text-sm">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400">${esc(n.fiscal_note_number || '–')} · ${Fmt.date(n.issue_date)}</p>${n.service_description ? `<p class="text-[11px] text-slate-500 mt-0.5 max-w-[240px] truncate" title="${esc(n.service_description)}">📝 ${esc(n.service_description)}</p>` : ''}</td>
         <td class="text-xs text-slate-500">${esc(pr?.name || '–')}</td><td class="text-xs text-slate-600">${esc(sn?.name || '–')}</td><td class="text-xs text-slate-600">${esc(X.requesterName(n, D.profiles) || '–')}</td>
         <td class="text-right font-mono text-sm font-bold text-emerald-700">${Fmt.money(n.net_amount)}</td><td>${UI.badge(n.status)}</td>
         <td>${lbadge(s)}${s !== 'a_lancar' && n.checked_at ? `<p class="text-[11px] text-slate-400 mt-0.5">${esc(by || '')} · ${Fmt.datetime(n.checked_at)}</p>` : ''}${s === 'devolvida' && n.launch_note ? `<p class="text-[11px] text-red-600 mt-0.5 max-w-[200px] truncate" title="${esc(n.launch_note)}">${esc(n.launch_note)}</p>` : ''}</td>
-        <td class="text-center"><div class="flex items-center justify-center gap-1 flex-wrap">${n.fiscal_note_url ? `<button onclick="NotaFoto.open('${id}')" class="text-xs px-2 py-1 rounded text-brand-700 hover:bg-brand-50" title="Ver foto da nota">📷</button>` : '<span class="text-[10px] text-slate-400" title="Lançada sem foto">sem foto</span>'}<button onclick="ModNotasFiscais.openDetail('${id}')" class="text-xs px-2 py-1 rounded text-slate-600 hover:bg-slate-100" title="Detalhes">👁️</button>
+        <td class="text-center"><div class="flex items-center justify-center gap-1 flex-wrap">${n.fiscal_note_url ? `<button onclick="NotaFoto.open('${id}')" class="text-xs px-2 py-1 rounded text-brand-700 hover:bg-brand-50" title="Ver foto da nota">📷</button>` : NotaFix.canPhoto(n) ? `<button onclick="NotaFix.attach('${id}')" class="text-xs px-2 py-1 rounded text-amber-700 hover:bg-amber-50" title="Anexar foto da nota">📷+</button>` : '<span class="text-[10px] text-slate-400" title="Lançada sem foto">sem foto</span>'}<button onclick="ModNotasFiscais.openDetail('${id}')" class="text-xs px-2 py-1 rounded text-slate-600 hover:bg-slate-100" title="Detalhes">👁️</button>
           ${can && s !== 'lancada' ? `<button onclick="ModConferencia.quick('${id}','lancada')" class="text-xs px-2 py-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold" title="Marcar como Lançada">✔ Lançada</button>` : ''}
           ${can && s === 'a_lancar' ? `<button onclick="ModConferencia.quick('${id}','em_analise')" class="text-xs px-2 py-1 rounded text-blue-700 hover:bg-blue-50" title="Em análise">🔍</button>` : ''}
           ${can && (s === 'a_lancar' || s === 'em_analise') ? `<button onclick="ModConferencia.askReturn('${id}')" class="text-xs px-2 py-1 rounded text-red-600 hover:bg-red-50" title="Devolver">↩</button>` : ''}
@@ -866,7 +867,7 @@
     },
     isPdf: ref => /\.pdf($|\?)/i.test(ref || '') || /^data:application\/pdf/.test(ref || ''),
     detailBox(n) {
-      if (!n.fiscal_note_url) return `<div id="nf-photo-box" class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800">📷 Esta nota foi lançada sem foto.</div>`;
+      if (!n.fiscal_note_url) return `<div id="nf-photo-box" class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 flex items-center justify-between gap-2 flex-wrap"><span>📷 Esta nota foi lançada sem foto.</span>${NotaFix.canPhoto(n) ? `<button onclick="NotaFix.attach('${esc(n.id)}')" class="brand-btn bg-amber-600 text-white hover:bg-amber-700 text-xs">📷 Anexar foto</button>` : ''}</div>`;
       return `<div id="nf-photo-box" class="bg-white border border-slate-200 rounded-xl p-3"><div class="flex items-center justify-between mb-2"><p class="text-xs font-bold text-slate-500 uppercase tracking-wide">📷 Foto da nota</p><button onclick="NotaFoto.open('${esc(n.id)}')" class="text-xs text-blue-600 hover:underline">Abrir em tela cheia</button></div><div id="nf-photo-thumb" class="text-xs text-slate-400">Carregando…</div></div>`;
     },
     async fillThumb(n) {
@@ -886,6 +887,101 @@
     },
   };
   window.NotaFoto = NotaFoto;
+
+  // ═══════════ 1.9.1 · CORRIGIR / REENVIAR NOTA E ANEXAR FOTO DEPOIS ═══════════
+  // Quem lançou corrige a nota (a lançar ou devolvida, ainda não aprovada) e ela volta para "a lançar".
+  // Foto depois: quem lançou (antes de a nota ser lançada no sistema contábil) ou quem confere/aprova.
+  // SQL necessário (modo real): supabase/arf-1.9.1.sql (funções resubmit_note e set_note_photo).
+  const NotaFix = {
+    canFix: n => !!n && n.status === 'pendente' && ['a_lancar', 'devolvida'].includes(lsOf(n)) && (n.created_by === S.user?.id || ['admin', 'desenvolvedor'].includes(S.user?.role)),
+    canPhoto: n => !!n && n.status !== 'cancelada' && !n.fiscal_note_url && RBAC.can('canCreateNote') && (RBAC.can('canCheckNotes') || RBAC.can('canApprove') || (n.created_by === S.user?.id && lsOf(n) !== 'lancada')),
+    hint(e) {
+      const m = String(e?.message || e || '');
+      if (/resubmit_note|set_note_photo|function .* does not exist|PGRST202|404/i.test(m)) return 'Função ausente no banco: execute supabase/arf-1.9.1.sql no Supabase.';
+      return X.sqlHint(e);
+    },
+    async open(id) {
+      const { data: n } = await DB.getById('notes_fiscal', id); if (!n) return;
+      if (!this.canFix(n)) { UI.toast('Esta nota não pode mais ser corrigida aqui.', 'warning'); return; }
+      const { data: projects } = await DB.get('projects');
+      const devolv = lsOf(n) === 'devolvida'; NotaFoto.file = null; this._id = id;
+      const projs = projects.filter(p => p.status === 'ativo' || p.id === n.project_id);
+      UI.openModal({
+        title: devolv ? '✏️ Corrigir e reenviar nota' : '✏️ Corrigir nota', size: 'max-w-2xl',
+        body: `<div class="space-y-4">
+          ${devolv ? `<div class="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-800"><b>Motivo da devolução:</b> ${esc(n.launch_note || '–')}</div>` : ''}
+          ${n.fiscal_note_url ? '<p class="text-xs text-slate-500">📷 A nota já tem foto. Envie outra só se quiser trocar.</p>' : ''}
+          ${NotaFoto.field()}
+          <div class="grid grid-cols-2 gap-4">
+            <div class="col-span-2"><label class="brand-label" for="fx-emitter">Emitente (fornecedor) *</label><input id="fx-emitter" class="brand-input" maxlength="160" value="${esc(n.emitter_name || '')}" /></div>
+            <div><label class="brand-label" for="fx-cnpj">CPF / CNPJ *</label><input id="fx-cnpj" class="brand-input font-mono" inputmode="numeric" maxlength="18" value="${esc(n.emitter_cnpj || '')}" /></div>
+            <div><label class="brand-label" for="fx-gross">Valor da nota (R$) *</label><input id="fx-gross" type="number" min="0.01" step="0.01" inputmode="decimal" class="brand-input" value="${esc(n.gross_amount ?? '')}" /></div>
+            <div><label class="brand-label" for="fx-num">Nº da nota</label><input id="fx-num" class="brand-input" maxlength="60" value="${esc(n.fiscal_note_number || '')}" /></div>
+            <div><label class="brand-label" for="fx-project">Loja *</label><select id="fx-project" class="brand-input">${projs.map(p => `<option value="${esc(p.id)}" ${p.id === n.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+            <div class="col-span-2"><label class="brand-label" for="fx-desc">Descrição (o que foi comprado e para quê)</label><textarea id="fx-desc" class="brand-input h-20 resize-y" maxlength="1000">${esc(n.service_description || '')}</textarea></div>
+            <div><label class="brand-label" for="fx-period">Competência *</label><input id="fx-period" type="month" class="brand-input" value="${esc((n.competency_period || '').slice(0, 7))}" /></div>
+            <div><label class="brand-label" for="fx-issue">Data de emissão</label><input id="fx-issue" type="date" class="brand-input" value="${esc(n.issue_date || '')}" /></div>
+          </div>
+          <p class="text-xs text-slate-400">Para mudar setor ou solicitante, use “✏️ Alterar origem” no detalhe da nota.</p></div>`,
+        footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="NotaFix.save()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">${devolv ? '↻ Salvar e reenviar' : 'Salvar'}</button>`,
+      });
+    },
+    async save() {
+      if (this._busy) return;
+      const id = this._id, g = k => (document.getElementById(k)?.value || '').trim();
+      const gross = Math.round(parseFloat(g('fx-gross') || 0) * 100) / 100, dg = g('fx-cnpj').replace(/\D/g, '');
+      if (!g('fx-emitter') || !(gross > 0) || !g('fx-project') || !g('fx-period')) { UI.toast('Preencha emitente, valor, loja e competência', 'warning'); return; }
+      if (![11, 14].includes(dg.length)) { UI.toast('CPF/CNPJ do emitente inválido', 'warning'); return; }
+      const { data: old } = await DB.getById('notes_fiscal', id); if (!old) return;
+      this._busy = true;
+      try {
+        let foto = null;
+        if (NotaFoto.file) { try { foto = await NotaFoto.upload(NotaFoto.file); } catch (e) { UI.toast(NotaFoto.errHint(e), 'error', 8000); return; } }
+        const f = { emitter_name: g('fx-emitter'), emitter_cnpj: g('fx-cnpj'), gross_amount: gross, fiscal_note_number: g('fx-num') || null,
+          service_description: g('fx-desc') || null, project_id: g('fx-project'), competency_period: g('fx-period') + '-01', issue_date: g('fx-issue') || null, due_date: old.due_date || null };
+        try {
+          if (S.demoMode) {
+            await DB.update('notes_fiscal', id, { ...f, emitter_type: dg.length === 11 ? 'pessoa_fisica' : 'simples', net_amount: gross, ...(foto ? { fiscal_note_url: foto } : {}),
+              launch_status: 'a_lancar', checked_by: null, checked_at: null, launch_note: null });
+          } else {
+            const { error } = await S.sbClient.rpc('resubmit_note', { p_id: String(id), p: { ...f, fiscal_note_url: foto } });
+            if (error) throw DB._err(error, 'Corrigir nota');
+          }
+        } catch (e) { if (foto) NotaFoto.remove(foto); UI.toast(this.hint(e), 'error', 8000); return; }
+        NotaFoto.clear(); UI.closeModal();
+        UI.toast(lsOf(old) === 'devolvida' ? '✅ Nota corrigida e reenviada para a conferência' : '✅ Nota corrigida', 'success');
+        App.updateBadges(); X.updateConfBadge(); X.refresh();
+      } finally { this._busy = false; }
+    },
+    attach(id) {
+      this._id = id;
+      UI.openModal({ title: '📷 Anexar foto da nota', size: 'max-w-md', body: NotaFoto.field(),
+        footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="NotaFix.savePhoto()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Anexar</button>` });
+      NotaFoto.file = null; NotaFoto.showPrev();
+    },
+    async savePhoto() {
+      if (this._busy) return;
+      if (!NotaFoto.file) { UI.toast('Tire a foto ou escolha o arquivo', 'warning'); return; }
+      const id = this._id; this._busy = true;
+      try {
+        let foto; try { foto = await NotaFoto.upload(NotaFoto.file); } catch (e) { UI.toast(NotaFoto.errHint(e), 'error', 8000); return; }
+        try {
+          if (S.demoMode) await DB.update('notes_fiscal', id, { fiscal_note_url: foto });
+          else { const { error } = await S.sbClient.rpc('set_note_photo', { p_id: String(id), p_path: foto }); if (error) throw DB._err(error, 'Foto'); }
+        } catch (e) { NotaFoto.remove(foto); UI.toast(this.hint(e), 'error', 8000); return; }
+        NotaFoto.clear(); UI.closeModal(); UI.toast('✅ Foto anexada', 'success'); X.refresh();
+      } finally { this._busy = false; }
+    },
+    async listNoPhoto() {
+      const { data: notes } = await DB.get('notes_fiscal'); const { data: projects } = await DB.get('projects');
+      const seeAll = X.canSeeConf() || RBAC.can('canApprove'), me = S.user.id;
+      const list = notes.filter(n => n.status !== 'cancelada' && !n.fiscal_note_url && lsOf(n) !== 'lancada' && (seeAll || n.created_by === me || n.requester_id === me))
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      UI.openModal({ title: '📷 Notas sem foto', size: 'max-w-lg', body: list.length === 0 ? UI.empty('Todas as notas têm foto', '📷') : `<div class="divide-y divide-slate-100">${list.map(n => `<div class="py-3 flex items-center gap-3"><div class="flex-1 min-w-0"><p class="text-sm font-medium text-slate-800 truncate">${esc(n.emitter_name)} · ${Fmt.money(n.gross_amount)}</p><p class="text-xs text-slate-400 truncate">${esc(projects.find(p => p.id === n.project_id)?.name || '–')} · ${Fmt.date(n.created_at)}</p></div>${this.canPhoto(n) ? `<button onclick="NotaFix.attach('${esc(n.id)}')" class="brand-btn bg-amber-600 text-white hover:bg-amber-700 text-xs">📷 Anexar</button>` : ''}</div>`).join('')}</div>`,
+        footer: '<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Fechar</button>' });
+    },
+  };
+  window.NotaFix = NotaFix;
 
   // ═══════════ 1.9.0 · DASHBOARD ENXUTO ═══════════
   // Centrado no fluxo real: alguém lança a nota com foto → outra pessoa lança no sistema contábil
@@ -910,7 +1006,8 @@
   <div><h1 class="text-xl font-bold text-slate-800">Início</h1><p class="text-sm text-slate-500 mt-0.5">Olá, ${esc(S.user.full_name)} · ${Fmt.period(S.period)}</p></div>
   ${RBAC.can('canCreateNote') ? `<button onclick="ModNotasFiscais.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm text-base px-5 py-3">📷 Lançar nota</button>` : ''}
 </div>
-${devolv.length ? `<a href="#" onclick="${go}" class="block bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800">↩ <b>${devolv.length}</b> nota(s) devolvida(s) ${seeAll ? 'aguardando correção' : 'para você corrigir'}. Toque para ver.</a>` : ''}
+${devolv.length && seeAll ? `<a href="#" onclick="${go}" class="block bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800">↩ <b>${devolv.length}</b> nota(s) devolvida(s) aguardando correção. Toque para ver.</a>` : ''}
+${devolv.length && !seeAll ? `<div class="bg-red-50 border border-red-200 rounded-xl p-4"><p class="text-sm text-red-800 font-semibold mb-2">↩ ${devolv.length} nota(s) devolvida(s) para você corrigir</p><div class="space-y-2">${devolv.map(n => `<div class="bg-white border border-red-100 rounded-lg p-3 flex items-center gap-3 flex-wrap"><div class="flex-1 min-w-0"><p class="text-sm font-medium text-slate-800 truncate">${esc(n.emitter_name)} · ${Fmt.money(n.gross_amount)}</p><p class="text-xs text-red-700">Motivo: ${esc(n.launch_note || '–')}</p></div>${NotaFix.canFix(n) ? `<button onclick="NotaFix.open('${esc(n.id)}')" class="brand-btn bg-red-600 text-white hover:bg-red-700 text-xs">✏️ Corrigir e reenviar</button>` : ''}</div>`).join('')}</div></div>` : ''}
 <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
   ${kpi('A lançar', aLancar.length, seeAll ? 'aguardando o lançamento' : 'suas notas na fila', 'kpi-amber', 'text-amber-600')}
   ${kpi('Em análise', analise.length, 'sendo conferidas', 'kpi-blue', 'text-brand-800')}
@@ -919,7 +1016,7 @@ ${devolv.length ? `<a href="#" onclick="${go}" class="block bg-red-50 border bor
 </div>
 <div class="grid grid-cols-2 gap-4">
   <div class="kpi-card kpi-purple"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">Total das notas no mês</p><p class="text-2xl font-black text-slate-800 mt-1">${Fmt.money(totMes)}</p><p class="text-xs text-slate-400 mt-1">${scope.filter(inP).length} nota(s)</p></div>
-  <div class="kpi-card ${semFoto ? 'kpi-amber' : 'kpi-green'}"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">Sem foto</p><p class="text-2xl font-black ${semFoto ? 'text-amber-600' : 'text-emerald-700'} mt-1">${semFoto}</p><p class="text-xs text-slate-400 mt-1">nota(s) ainda não lançadas</p></div>
+  <div class="kpi-card ${semFoto ? 'kpi-amber cursor-pointer' : 'kpi-green'}" ${semFoto ? 'onclick="NotaFix.listNoPhoto()" title="Ver notas sem foto"' : ''}><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">Sem foto</p><p class="text-2xl font-black ${semFoto ? 'text-amber-600' : 'text-emerald-700'} mt-1">${semFoto}</p><p class="text-xs text-slate-400 mt-1">${semFoto ? 'toque para anexar' : 'nota(s) ainda não lançadas'}</p></div>
 </div>
 <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
   <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100"><h2 class="font-bold text-slate-700 text-sm">${seeAll ? 'Últimas notas' : 'Minhas últimas notas'}</h2><a href="#" onclick="${go}" class="text-xs text-blue-600 hover:underline">Ver todas →</a></div>
@@ -948,5 +1045,5 @@ ${devolv.length ? `<a href="#" onclick="${go}" class="block bg-red-50 border bor
   const _ub = App.updateBadges.bind(App);
   App.updateBadges = async function () { await _ub(); await X.updateConfBadge(); };
 
-  window.ARF_EXTRAS = { version: '1.9.0' };
+  window.ARF_EXTRAS = { version: '1.9.1' };
 })();
