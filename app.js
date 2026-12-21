@@ -29,8 +29,24 @@ const SUPABASE_URL = _lsGet('arf_url') || SUPABASE_URL_DEFAULT;
 const SUPABASE_KEY = _lsGet('arf_key') || SUPABASE_KEY_DEFAULT;
 
 const _sbReady = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL) && SUPABASE_KEY.length > 40;
+// 1.9.3: "Failed to fetch" intermitente (o pedido nem chega ao Supabase — conexão parada após a aba
+// ficar ociosa, rede instável, antivírus). Leituras e o login tentam de novo até 2 vezes antes de falhar.
+// Gravações (POST/PATCH/DELETE) não repetem, para nunca duplicar um lançamento.
+const _arfFetch = async (input, init = {}) => {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  const method = String(init.method || (input && input.method) || 'GET').toUpperCase();
+  const retriable = method === 'GET' || method === 'HEAD' || /\/auth\/v1\/token/.test(url);
+  for (let i = 0; ; i++) {
+    try { return await fetch(input, init); }
+    catch (e) {
+      if (!retriable || i >= 2 || init.signal?.aborted || e?.name === 'AbortError') throw e;
+      console.warn('[ARF] rede falhou, tentando de novo:', method, url.split('?')[0], e?.message);
+      await new Promise(r => setTimeout(r, 700 * (i + 1)));
+    }
+  }
+};
 const sbClient = _sbReady && typeof supabase !== 'undefined'
-  ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } })
+  ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: _arfFetch } })
   : null;
 
 // Erros não tratados viram toast (evita falha silenciosa em handlers async)
@@ -273,7 +289,8 @@ const DB={
   init(){let d=this._data();if(!d){d=JSON.parse(JSON.stringify(SEED_DATA));this._save(d);}return d;},
   _err(error,ctx){
     const _m=error?.message||String(error);const denied=/row-level security|permission denied/i.test(_m);
-    const e=new Error(denied?'Permissão negada para esta operação.':error?.code==='23505'?'Registro duplicado: já existe um item com esses dados.':error?.code==='23514'?'Valor inválido: viola uma regra de integridade do banco.':error?.code==='23503'?'Operação bloqueada: existem registros vinculados.':`${ctx}: ${_m}`);
+    const net=/failed to fetch|networkerror|network request failed|load failed/i.test(_m);
+    const e=new Error(net?'Sem conexão com o servidor. Verifique a internet e toque em atualizar (ou Ctrl+F5).':denied?'Permissão negada para esta operação.':error?.code==='23505'?'Registro duplicado: já existe um item com esses dados.':error?.code==='23514'?'Valor inválido: viola uma regra de integridade do banco.':error?.code==='23503'?'Operação bloqueada: existem registros vinculados.':`${ctx}: ${_m}`);
     e.cause=error;console.error('[ARF]',ctx,error);return e;
   },
   async get(t){
