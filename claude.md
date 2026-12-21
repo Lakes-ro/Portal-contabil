@@ -1,6 +1,14 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-20 · app **1.9.0** · cache do SW `arf-v1.9.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-21 · app **1.9.1** · cache do SW `arf-v1.9.1` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## 2-V. Rodada 1.9.1 (2026-12-21) — correções da auditoria de uso
+- **Conferência:** notas a lançar, em análise e devolvidas aparecem sempre, de qualquer competência; o período só filtra as lançadas (caixa "Lançadas de todos os meses").
+- **Corrigir e reenviar** (`NotaFix` em `extras.js`): quem lançou corrige emitente, CPF/CNPJ, valor, nº, loja, descrição, competência, emissão e foto de nota pendente (a lançar ou devolvida); volta para "a lançar". Botão no detalhe e lista de devolvidas com motivo no Início. Real: RPC `resubmit_note(text, jsonb)`.
+- **Anexar foto depois:** botão no detalhe ("📷 Anexar foto"), na Conferência (📷+) e no KPI "Sem foto" do Início. Quem lançou (antes de lançada) ou quem confere/aprova. Real: RPC `set_note_photo(text, text)`.
+- **Lançar nota:** solicitante já vem com o próprio usuário; campo **Descrição** visível (textarea, `service_description`), mostrado também na Conferência.
+- **SQL `supabase/arf-1.9.1.sql`** (idempotente): as 2 funções, política `notas_obj_select_autor` (autor vê a foto anexada por outro), lojas com acento (Macaé, Niterói, Campos Centro/Escola) e "Loja Itaboraí" encerrada (duplicata, sem notas). Testado em pglite com esquema stub.
+- **Testes (Playwright, demo, 390 px):** lançar com descrição e solicitante padrão, Conferência mostra nota de outro mês, devolver, corrigir e reenviar com foto, anexar foto pelo KPI; sem erros JS.
 
 ## 2-U. Rodada 1.9.0 (2026-12-20) — limpeza para o lançamento + foto da nota
 Fluxo real (Gama): **uma pessoa fotografa e lança a nota → outra recebe e lança no sistema contábil externo (Conferência) → uma terceira fiscaliza.** O app só centraliza.
