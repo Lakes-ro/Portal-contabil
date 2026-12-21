@@ -69,7 +69,15 @@ const Auth = {
     if (btnText) btnText.textContent = 'Entrando...';
     try {
       if (!sbClient) throw new Error('Supabase não configurado. Verifique URL e chave em Configurações ou em app.js.');
-      const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+      let r;
+      try { r = await sbClient.auth.signInWithPassword({ email, password }); }
+      catch (e1) { if (!/fetch|network/i.test(e1?.message || '')) throw e1; r = null; }
+      // 1.9.2: "Failed to fetch" = o pedido nem chegou ao servidor (rede, bloqueador, antivírus). Tenta de novo uma vez.
+      if (!r || (r.error && /fetch|network/i.test(r.error.message || ''))) {
+        await new Promise(ok => setTimeout(ok, 1500));
+        r = await sbClient.auth.signInWithPassword({ email, password });
+      }
+      const { data, error } = r;
       if (error) throw error;
       await this._onLoginSuccess(data.user);
     } catch (err) {
@@ -78,7 +86,10 @@ const Auth = {
         'Email not confirmed':       'Confirme seu e-mail antes de entrar.',
         'Too many requests':         'Muitas tentativas. Aguarde alguns minutos.',
       };
-      this._showError(msgs[err.message] || err.message || 'Erro ao entrar. Tente novamente.');
+      console.error('[ARF] login:', err);
+      const net = /failed to fetch|networkerror|network request failed|load failed/i.test(err?.message || '');
+      this._showError(net ? 'Sem conexão com o servidor de login. Verifique a internet e tente de novo. Se continuar, desative bloqueador de anúncios/antivírus para este site ou teste numa aba anônima.'
+        : (msgs[err.message] || err.message || 'Erro ao entrar. Tente novamente.'));
       this._resetBtn();
     }
   },
