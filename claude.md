@@ -9,8 +9,9 @@ Atualizado em 2026-12-21 · app **1.9.1** · cache do SW `arf-v1.9.1` · SQL ún
 - **Lista:** visão do mês, do mês, acumuladas, encerradas, histórico; busca, ordenação, totais. Pendência aberta continua aparecendo nos meses seguintes.
 - **Relatório** (`PendRel`), nomes de contas/departamentos (`pendency_codes`), anotações pessoais do mês (`period_notes`), backup e importação do .json do sistema antigo (`import_ref` evita repetir).
 - **Fora:** cadastro de funcionários do arquivo antigo (não tem ligação com pendências).
-- **SQL `supabase/arf-1.10-pendencias.sql`** (idempotente). Sem ele a tela abre, avisa, e só os campos antigos são salvos.
-- **Testes:** Playwright no modo demo e com Supabase simulado; SQL em pglite com esquema simulado. **O esquema real de `internal_pendencies` não foi conferido** (conector sem acesso ao projeto).
+- **SQL `supabase/arf-1.10-pendencias.sql`** (idempotente), aplicado em 2026-12-21. Sem ele a tela abre, avisa, e só os campos antigos são salvos.
+- **SQL `supabase/arf-1.10.1-pend-guard.sql`**: o trigger `pend_guard` do banco real só deixava mudar status e prioridade; agora quem abriu edita os dados e o destinatário muda só situação, prioridade e mês de encerramento.
+- **Testes:** Playwright no modo demo e com Supabase simulado; SQL em pglite com as colunas, políticas e trigger do banco real (conferidos em 2026-12-21).
 
 ## 2-V. Rodada 1.9.1 (2026-12-21) — correções da auditoria de uso
 - **Conferência:** notas a lançar, em análise e devolvidas aparecem sempre, de qualquer competência; o período só filtra as lançadas (caixa "Lançadas de todos os meses").
