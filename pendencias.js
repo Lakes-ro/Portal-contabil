@@ -1,15 +1,17 @@
 'use strict';
 // ================================================================
-// ARF - pendencias.js  |  v1.10.0  (carregar DEPOIS de app.js e extras.js)
+// ARF - pendencias.js  |  v1.10.1  (carregar DEPOIS de app.js e extras.js)
 // Pendências completas: valor, conta/subconta, departamento, área, previsão de encerramento,
 // imagens e arquivos (câmera, Ctrl+V, arrastar) com zoom, filtros por mês, acumuladas,
 // relatório para imprimir/PDF, nomes de contas/departamentos, anotações do mês e
 // importação do backup do antigo "Sistema de Pendências Contábeis".
 // Não altera app.js: estende ModPendencias em tempo de carga.
-// SQL necessário (modo real): supabase/arf-1.10-pendencias.sql
+// Destino (target): "loja" (gerentes dela), "contabilidade" ou "pessoal". Quem recebe comenta e resolve; quem abriu edita.
+// Usuário de loja (gerente, ou ligado a loja em profile_stores) só enxerga a própria loja; no modo real quem garante é o RLS.
+// SQL necessário (modo real): supabase/arf-1.10-pendencias.sql e supabase/arf-1.10.1-pend-lojas.sql
 // ================================================================
 (function () {
-  const VERSION = '1.10.0';
+  const VERSION = '1.10.1';
   const SQL_FILE = 'supabase/arf-1.10-pendencias.sql';
   const AREAS = ['Ativo', 'Passivo', 'DRE', 'Fiscal', 'Societário'];
   const OPEN = ['aberta', 'em_analise'];
@@ -78,12 +80,12 @@
     async ready() {
       if (S.demoMode) return true;
       if (this.ok) return true;
-      const { error } = await S.sbClient.from('internal_pendencies').select('amount').limit(1);
+      const { error } = await S.sbClient.from('internal_pendencies').select('amount,target').limit(1);
       if (!error) this.ok = true;
-      else if (!/amount|schema cache|does not exist|42703|PGRST/i.test(`${error.code} ${error.message}`)) throw DB._err(error, 'Pendências');
+      else if (!/amount|target|schema cache|does not exist|42703|PGRST/i.test(`${error.code} ${error.message}`)) throw DB._err(error, 'Pendências');
       return this.ok;
     },
-    msg: `Execute ${SQL_FILE} no Supabase para usar valor, conta, área, previsão e imagens.`,
+    msg: `Execute ${SQL_FILE} e supabase/arf-1.10.1-pend-lojas.sql no Supabase para usar valor, conta, área, previsão e imagens.`,
   };
 
   // ── Nomes de contas e departamentos (compartilhados) ───────────
@@ -96,6 +98,100 @@
     },
     conta(c) { const l = this.label('conta', c); return l && l !== String(c).trim() ? `${l} (${String(c).trim()})` : l; },
     dept(d) { return this.label('departamento', d); },
+  };
+
+  // ═══════════ GERENTES E LOJAS ═══════════
+  // Tabela profile_stores (usuário × loja), preenchida no cadastro do usuário.
+  const GER = 'gerente', PRIVS = ['admin', 'desenvolvedor', 'demo'], ACC = ['contador', 'controller', 'gerente_contabilidade'];
+  const cont = () => ({ ...(DEFAULT_ROLES.find(x => x.key === 'contador')?.permissions || {}) });
+  [[GER, 'Gerente de Loja', 'Vê só a sua loja. Abre pendência para a contabilidade e resolve as que recebe.', { canSendPend: true }],
+    ['controller', 'Controller', 'Contabilidade: mesmas permissões do contador.', cont()],
+    ['gerente_contabilidade', 'Gerente da Contabilidade', 'Contabilidade: mesmas permissões do contador.', cont()]].forEach(([key, label, description, permissions]) => {
+    const role = { id: 'role-' + key, key, label, description, is_system: true, permissions };
+    if (!DEFAULT_ROLES.some(x => x.key === key)) DEFAULT_ROLES.push(role);
+    if (!RBAC.roles.some(x => x.key === key)) RBAC._apply([...RBAC.roles, { ...role }]);
+  });
+
+  const UserStores = {
+    links: [],
+    async load() {
+      try { this.links = (await DB.get('profile_stores')).data; this.missing = false; } catch (e) { console.warn('[ARF] profile_stores', e.message); this.links = []; this.missing = true; }
+      return this.links;
+    },
+    of(uid) { return this.links.filter(l => l.profile_id === uid).map(l => l.store_id); },
+    managers(storeId, profiles) { return profiles.filter(u => u.role === GER && u.is_active !== false && this.links.some(l => l.profile_id === u.id && l.store_id === storeId)); },
+    label(u) { return this.canLink(u.role) ? this.of(u.id).map(id => this.names?.[id]).filter(Boolean).join(', ') || (u.role === GER ? 'sem loja' : '') : ''; },
+    canLink: role => !PRIVS.includes(role) && !ACC.includes(role),
+    async loadNames() { const [{ data }] = await Promise.all([DB.get('projects'), this.load()]); this.names = Object.fromEntries(data.map(p => [p.id, p.name])); return data; },
+    // Coloca as lojas logo abaixo do papel, para papéis que podem ser de loja
+    async mount(roleSelId, uid) {
+      const sel = $(roleSelId); if (!sel) return;
+      const stores = await this.loadNames(), mine = uid ? this.of(uid) : []; if (!document.body.contains(sel)) return;
+      sel.closest('.grid').insertAdjacentHTML('afterend', `<fieldset id="us-box" class="border border-slate-200 rounded-xl p-3"><legend class="brand-label px-1" style="margin:0">Loja <span id="us-req"></span></legend>
+        <p id="us-help" class="text-xs text-slate-500 mb-2"></p>${this.missing ? '<p class="text-xs text-amber-700">Execute supabase/arf-1.10.1-pend-lojas.sql no Supabase.</p>' : ''}
+        <div class="grid grid-cols-2 gap-2">${stores.filter(x => x.status === 'ativo' || mine.includes(x.id)).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')).map(x => `<label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" value="${esc(x.id)}" ${mine.includes(x.id) ? 'checked' : ''} /> ${esc(x.name)}</label>`).join('')}</div></fieldset>`);
+      const upd = () => {
+        $('us-box').classList.toggle('hidden', !this.canLink(sel.value)); $('us-req').textContent = sel.value === GER ? '*' : '(opcional)';
+        $('us-help').textContent = sel.value === GER ? 'Ele só vê a loja marcada.' : 'Se marcar, a pessoa só vê esta loja. Sem marcar, vê o que o papel dela permite.';
+      }; sel.addEventListener('change', upd); upd();
+    },
+    read(role) { return this.canLink(role) ? [...document.querySelectorAll('#us-box input:checked')].map(i => i.value) : []; },
+    // Devolve o aviso a mostrar, ou '' se está tudo certo
+    check(role) { return !this.canLink(role) ? '' : !$('us-box') ? 'Aguarde carregar as lojas' : role !== GER || this.read(role).length ? '' : 'Marque a loja do gerente'; },
+    async save(uid, ids) {
+      await this.load(); if (this.missing) { if (ids.length) throw new Error('Execute supabase/arf-1.10.1-pend-lojas.sql no Supabase.'); return; }
+      const old = this.links.filter(l => l.profile_id === uid);
+      for (const id of ids) if (!old.some(l => l.store_id === id)) await DB.insert('profile_stores', { profile_id: uid, store_id: id });
+      for (const l of old) if (!ids.includes(l.store_id)) await DB.delete('profile_stores', l.id);
+      await this.load();
+      if (this.of(uid).length !== ids.length) throw new Error('Não foi possível gravar as lojas do usuário.');
+    },
+  };
+  window.UserStores = UserStores;
+  const isAcc = () => ACC.includes(S.user?.role);
+  const myStores = () => UserStores.of(S.user?.id);
+  const scoped = () => !!S.user && UserStores.canLink(S.user.role) && (S.user.role === GER || myStores().length > 0);
+  const targetOf = p => p.target || (p.project_id ? 'loja' : 'pessoal');
+  // Espelha a função pend_visible do banco
+  const canSee = p => isPriv() || (scoped() ? myStores().includes(p.project_id) && (S.user.role === GER || p.sender_id === S.user.id)
+    : (isAcc() && targetOf(p) !== 'pessoal') || p.sender_id === S.user.id || p.recipient_id === S.user.id);
+
+  // No modo real o RLS filtra. No demo, os mesmos limites são aplicados aqui, para todas as telas.
+  const _get = DB.get.bind(DB);
+  const SCOPE = { projects: x => x.id, notes_fiscal: x => x.project_id, bank_accounts: x => x.project_id, fixed_assets: x => x.store_id };
+  DB.get = async function (t) {
+    const r = await _get(t); if (!S.demoMode || !S.user || isPriv()) return r;
+    UserStores.links = (await _get('profile_stores')).data;
+    if (t === 'internal_pendencies') return { ...r, data: r.data.filter(canSee) };
+    if (!scoped()) return r;
+    const mine = myStores();
+    if (SCOPE[t]) return { ...r, data: r.data.filter(x => mine.includes(SCOPE[t](x))) };
+    if (t === 'profiles') return { ...r, data: r.data.filter(u => u.id === S.user.id || !UserStores.canLink(u.role) || UserStores.of(u.id).some(x => mine.includes(x))) };
+    return r;
+  };
+
+  // Mapa das Lojas mostra todas as unidades: fora do alcance de quem é de uma loja
+  const navScope = () => document.querySelectorAll('[data-module="mapa-lojas"]').forEach(el => el.classList.toggle('hidden', scoped()));
+  if (App.MODULE_MAP['mapa-lojas']) { const m = App.MODULE_MAP['mapa-lojas'], f = m.mod; m.mod = async () => { if (scoped()) { UI.toast('O mapa mostra todas as lojas e não está disponível para o seu usuário.', 'warning'); return App.navigate('dashboard'); } return f(); }; }
+
+  // Demo: dois gerentes de lojas diferentes, para experimentar no seletor de perfil
+  function seedDemo() {
+    const d = DB._data(); if (!S.demoMode || !d || d.profile_stores) return;
+    d.profile_stores = [];
+    [['usr-008', 'Renata Dias', 'prj-002'], ['usr-009', 'Tiago Rocha', 'prj-004']].forEach(([id, full_name, store_id], i) => {
+      if (!d.profiles.some(p => p.id === id)) d.profiles.push({ id, full_name, email: id + '@demo.local', role: GER, department: 'Loja', is_active: true });
+      d.profile_stores.push({ id: 'ps-' + i, profile_id: id, store_id });
+    });
+    DB._save(d);
+  }
+  const _boot = App.boot.bind(App);
+  App.boot = async function () { seedDemo(); await UserStores.load(); await _boot(); navScope(); };
+  const _switch = Demo.switchTo.bind(Demo);
+  Demo.switchTo = async function (id) {
+    // o seletor precisa enxergar todos os perfis, mesmo quando o perfil atual é limitado a uma loja
+    const before = S.user, tmp = { id: 'demo', role: 'admin' }; if (S.demoMode) S.user = tmp;
+    await _switch(id); if (S.user === tmp) S.user = before;
+    navScope();
   };
 
   // ═══════════ ANEXOS ═══════════
@@ -311,13 +407,14 @@
   const draftKey = () => 'arf_pend_rascunho_' + (S.demoMode ? 'demo_' : '') + S.user.id;
   const readDraft = () => { try { return JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch { return null; } };
   const clearDraft = () => { try { localStorage.removeItem(draftKey()); } catch { /* sem armazenamento */ } };
-  const DRAFT = ['pend-recip', 'pend-proj', 'pend-subject', 'pend-amount', 'pend-account', 'pend-sub', 'pend-dept', 'pend-area', 'pend-prio', 'pend-period', 'pend-due', 'pend-msg'];
+  const destOf = v => v === 'none' ? { target: 'pessoal', project_id: null } : v.startsWith('c:') ? { target: 'contabilidade', project_id: v.slice(2) || null } : { target: 'loja', project_id: v };
+  const DRAFT = ['pend-proj', 'pend-subject', 'pend-amount', 'pend-account', 'pend-sub', 'pend-dept', 'pend-area', 'pend-prio', 'pend-period', 'pend-due', 'pend-msg'];
 
   Object.assign(M, {
-    v: { filter: 'ativas', q: '', sort: 'prioridade' },
+    v: { filter: 'ativas', q: '', sort: 'prioridade', loja: '' },
 
     async _fetch() {
-      const [{ data: raw }, { data: projects }, { data: profiles }] = await Promise.all([DB.get('internal_pendencies'), DB.get('projects'), DB.get('profiles'), Codes.load()]);
+      const [{ data: raw }, { data: projects }, { data: profiles }] = await Promise.all([DB.get('internal_pendencies'), DB.get('projects'), DB.get('profiles'), Codes.load(), UserStores.load()]);
       return (this._D = { pend: await this._withMessages(raw), projects, profiles });
     },
 
@@ -339,6 +436,7 @@
         <div class="flex gap-2 mb-4 flex-wrap">
           <input id="pd-q" type="search" class="brand-input flex-1 min-w-[12rem]" style="width:auto" placeholder="🔍 Título, conta, subconta, departamento, loja ou pessoa…" value="${esc(this.v.q)}" oninput="ModPendencias.v.q=this.value;ModPendencias.list()" />
           <select aria-label="Ordenar por" class="brand-input" style="width:auto" onchange="ModPendencias.v.sort=this.value;ModPendencias.list()">${Object.entries(SORTS).map(([k, s]) => opt(k, s[0], this.v.sort)).join('')}</select>
+          ${D.projects.filter(x => D.pend.some(p => p.project_id === x.id)).length > 1 ? `<select aria-label="Loja" class="brand-input" style="width:auto" onchange="ModPendencias.v.loja=this.value;ModPendencias.list()"><option value="">Todas as lojas</option>${D.projects.filter(x => D.pend.some(p => p.project_id === x.id)).map(x => opt(x.id, x.name, this.v.loja)).join('')}</select>` : ''}
         </div>
         <div id="pd-list"></div></div>`);
       this.list();
@@ -348,8 +446,10 @@
 
     list() {
       const D = this._D, box = $('pd-list'); if (!D || !box) return;
+      if (this.v.loja && !D.pend.some(p => p.project_id === this.v.loja)) this.v.loja = '';
+      const pend = D.pend.filter(p => !this.v.loja || p.project_id === this.v.loja);
       const m = curYm(), name = id => D.profiles.find(x => x.id === id)?.full_name || '?', store = id => D.projects.find(x => x.id === id)?.name || '';
-      const abertas = D.pend.filter(p => openIn(p, m)), acum = D.pend.filter(p => FILTERS.acumuladas.f(p, m)), enc = D.pend.filter(p => FILTERS.encerradas.f(p, m));
+      const abertas = pend.filter(p => openIn(p, m)), acum = pend.filter(p => FILTERS.acumuladas.f(p, m)), enc = pend.filter(p => FILTERS.encerradas.f(p, m));
       const kpi = (l, v, s, c, t) => `<div class="kpi-card ${c}"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">${l}</p><p class="text-xl sm:text-2xl font-black ${t} mt-1 break-words">${v}</p><p class="text-xs text-slate-400 mt-1">${s}</p></div>`;
       $('pd-top').innerHTML = `${acum.length ? `<button onclick="ModPendencias.setFilter('acumuladas')" class="w-full text-left bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-800 mb-4">🔴 <b>${plural(acum.length, 'pendência', 'pendências')}</b> de meses anteriores sem solução${sum(acum) ? `, somando <b>${Fmt.money(sum(acum))}</b>` : ''}. Toque para ver.</button>` : ''}
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
@@ -357,14 +457,15 @@
           ${kpi('Valor em aberto', Fmt.money(sum(abertas)), plural(abertas.filter(hasAmount).length, 'com valor', 'com valor'), 'kpi-blue', 'text-brand-800')}
           ${kpi('Acumuladas', acum.length, 'de meses anteriores', 'kpi-red', 'text-red-600')}
           ${kpi('Encerradas no mês', enc.length, Fmt.money(sum(enc)), 'kpi-green', 'text-emerald-700')}</div>`;
-      $('pd-filters').innerHTML = Object.entries(FILTERS).map(([k, f]) => `<button onclick="ModPendencias.setFilter('${k}')" aria-pressed="${k === this.v.filter}" class="text-xs font-semibold px-3 py-1.5 rounded-full border ${k === this.v.filter ? 'bg-brand-800 text-white border-brand-800' : 'border-slate-300 text-slate-600 bg-white hover:bg-slate-50'}">${f.l} (${D.pend.filter(p => f.f(p, m)).length})</button>`).join('');
+      $('pd-filters').innerHTML = Object.entries(FILTERS).map(([k, f]) => `<button onclick="ModPendencias.setFilter('${k}')" aria-pressed="${k === this.v.filter}" class="text-xs font-semibold px-3 py-1.5 rounded-full border ${k === this.v.filter ? 'bg-brand-800 text-white border-brand-800' : 'border-slate-300 text-slate-600 bg-white hover:bg-slate-50'}">${f.l} (${pend.filter(p => f.f(p, m)).length})</button>`).join('');
       const q = this.v.q.trim().toLowerCase();
-      const rows = D.pend.filter(p => FILTERS[this.v.filter].f(p, m)).filter(p => !q || [p.subject, p.account_code, Codes.conta(p.account_code), p.subaccount, p.department, Codes.dept(p.department), p.area, store(p.project_id), name(p.sender_id), name(p.recipient_id)].join(' ').toLowerCase().includes(q))
+      const rows = pend.filter(p => FILTERS[this.v.filter].f(p, m)).filter(p => !q || [p.subject, p.account_code, Codes.conta(p.account_code), p.subaccount, p.department, Codes.dept(p.department), p.area, store(p.project_id), name(p.sender_id), name(p.recipient_id)].join(' ').toLowerCase().includes(q))
         .sort((a, b) => SORTS[this.v.sort][1](a, b) || new Date(b.created_at) - new Date(a.created_at));
       const bc = { urgente: 'border-l-red-500', alta: 'border-l-amber-500', normal: 'border-l-blue-500', baixa: 'border-l-slate-300' };
       box.innerHTML = !rows.length ? UI.empty(q ? 'Nada encontrado nessa busca' : 'Nenhuma pendência aqui', '💬')
         : `<p class="text-xs text-slate-500 mb-2">${plural(rows.length, 'item', 'itens')}${sum(rows) ? ` · total <b>${Fmt.money(sum(rows))}</b>` : ''}</p><div class="space-y-3">${rows.map(p => {
           const at = allAtts(p), im = at.find(isImg), late = p.due_period && OPEN.includes(p.status) && ym(p.due_period) < m;
+          const dest = targetOf(p) === 'contabilidade' ? ' → Contabilidade' : '';
           const tags = [p.account_code && '🗂️ ' + Codes.conta(p.account_code), p.subaccount && 'Sub. ' + p.subaccount, p.department && '🏢 ' + Codes.dept(p.department), p.area].filter(Boolean);
           return `<div role="button" tabindex="0" class="bg-white rounded-xl border border-slate-200 border-l-4 ${bc[p.priority] || 'border-l-slate-300'} p-4 hover:shadow-sm cursor-pointer" onclick="ModPendencias.openThread('${esc(p.id)}')" onkeydown="if(event.key==='Enter'&&event.target===this)this.click()"><div class="flex items-start gap-3">
             ${im ? `<img data-pa="${esc(im.path)}" data-scroll="1" alt="Imagem da pendência" title="Clique para ampliar" onclick="event.stopPropagation();PendAnexos.zoomPend('${esc(p.id)}')" class="h-14 w-14 object-cover rounded-lg border border-slate-200 bg-slate-100 cursor-zoom-in flex-shrink-0" />` : ''}
@@ -372,7 +473,7 @@
               <div class="flex items-center gap-2 mb-1 flex-wrap">${UI.badge(p.status)}<span class="text-xs text-slate-500">${PRIORITY_LABELS[p.priority] || ''}</span>${FILTERS.acumuladas.f(p, m) ? '<span class="text-xs font-semibold text-red-700">🔴 Acumulada</span>' : ''}</div>
               <p class="font-semibold text-slate-800 text-sm break-words">${esc(p.subject)}</p>
               ${tags.length ? `<p class="text-xs text-slate-600 mt-1 break-words">${tags.map(esc).join(' · ')}</p>` : ''}
-              <p class="text-xs text-slate-400 mt-1">${esc(name(p.sender_id))}${p.recipient_id !== p.sender_id ? ' → ' + esc(name(p.recipient_id)) : ''}${store(p.project_id) ? ' · ' + esc(store(p.project_id)) : ''}</p></div>
+              <p class="text-xs text-slate-400 mt-1">${store(p.project_id) ? '📍 <b class="text-slate-600">' + esc(store(p.project_id)) + '</b> · ' : ''}${esc(name(p.sender_id))}${dest}${p.recipient_id && p.recipient_id !== p.sender_id ? ' → ' + esc(name(p.recipient_id)) : ''}</p></div>
             <div class="text-right flex-shrink-0">${hasAmount(p) ? `<p class="font-bold text-slate-800 text-sm whitespace-nowrap">${Fmt.money(p.amount)}</p>` : ''}
               <p class="text-xs text-slate-400 mt-0.5">${Fmt.period(ym(p.accounting_period))}</p>
               ${!OPEN.includes(p.status) ? `<p class="text-xs text-emerald-700">enc. ${Fmt.period(closedYm(p))}</p>` : p.due_period ? `<p class="text-xs ${late ? 'text-red-600 font-semibold' : 'text-slate-500'}">prev. ${Fmt.period(ym(p.due_period))}</p>` : ''}
@@ -384,16 +485,19 @@
     // ── Formulário (nova e editar) ──
     _form(p, D, draft) {
       const g = (k, d = '') => draft ? (draft[k] ?? '') : d;
-      const isNew = !p.id, me = S.user.id;
-      const people = D.profiles.filter(u => (u.is_active && u.id !== me) || (p.recipient_id === u.id && u.id !== me));
-      const recip = g('pend-recip', p.recipient_id || '');
+      const isNew = !p.id, sc = scoped(), acc = targetOf(p) === 'contabilidade';
+      const stores = D.projects.filter(x => (x.status === 'ativo' || x.id === p.project_id) && (!sc || myStores().includes(x.id))).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      // Valor do campo: id da loja | "c:<loja>" ou "c:" = contabilidade | "none" = pessoal
+      const dests = sc ? stores.map(x => ['c:' + x.id, 'Contabilidade (sobre ' + x.name + ')'])
+        : [...stores.map(x => [x.id, /^loja\b/i.test(x.name) ? x.name : 'Loja: ' + x.name]), ...(acc || !isAcc() ? [['c:' + (p.project_id || ''), 'Contabilidade']] : []), ['none', 'Ninguém (só eu acompanho)']];
+      const proj = g('pend-proj', isNew ? (sc && dests.length === 1 ? dests[0][0] : '') : acc ? 'c:' + (p.project_id || '') : p.project_id || 'none');
       const col = k => D.pend.map(x => x[k]);
       const cd = kind => Codes.list.filter(c => c.kind === kind).map(c => c.code);
       return `<div class="space-y-4" id="pend-form">
         <div><label class="brand-label" for="pend-subject">Título / assunto *</label><input id="pend-subject" class="brand-input" maxlength="200" placeholder="Ex.: Diferença de IR de férias" value="${esc(g('pend-subject', p.subject))}" /></div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div><label class="brand-label" for="pend-amount">Valor (R$)</label><input id="pend-amount" class="brand-input text-lg font-bold" autocomplete="off" placeholder="0,00" value="${esc(g('pend-amount', hasAmount(p) ? Fmt.number(p.amount) : ''))}" oninput="ModPendencias.amountHint()" /><p id="pend-amount-hint" class="text-xs text-slate-400 mt-1">Pode somar aqui: 1.200 + 350,50</p></div>
-          <div><label class="brand-label" for="pend-recip">Destinatário *</label><select id="pend-recip" class="brand-input"><option value="">Selecione…</option>${opt(me, 'Eu mesmo (só acompanhar)', recip)}${people.map(u => opt(u.id, `${u.full_name} (${ROLE_LABELS[u.role] || u.role})`, recip)).join('')}</select></div></div>
+          <div><label class="brand-label" for="pend-proj">Para quem? *</label><select id="pend-proj" class="brand-input" onchange="ModPendencias.storeHint()"><option value="">Selecione…</option>${dests.map(([v, l]) => opt(v, l, proj)).join('')}</select><p id="pend-proj-hint" class="text-xs mt-1"></p></div></div>
         <div class="grid grid-cols-2 gap-4">
           <div><label class="brand-label" for="pend-account">Conta contábil</label><input id="pend-account" class="brand-input" maxlength="60" list="pd-dl-acc" placeholder="Ex.: 1135001" value="${esc(g('pend-account', p.account_code))}" />${dl('pd-dl-acc', [...col('account_code'), ...cd('conta')])}</div>
           <div><label class="brand-label" for="pend-sub">Subconta</label><input id="pend-sub" class="brand-input" maxlength="60" list="pd-dl-sub" value="${esc(g('pend-sub', p.subaccount))}" />${dl('pd-dl-sub', col('subaccount'))}</div>
@@ -401,13 +505,19 @@
           <div><label class="brand-label" for="pend-area">Área</label><select id="pend-area" class="brand-input"><option value="">—</option>${AREAS.map(a => opt(a, a, g('pend-area', p.area))).join('')}</select></div>
           <div><label class="brand-label" for="pend-period">Mês de abertura *</label><input id="pend-period" type="month" class="brand-input" value="${esc(g('pend-period', ym(p.accounting_period) || curYm()))}" /></div>
           <div><label class="brand-label" for="pend-due">Previsão de encerramento</label><input id="pend-due" type="month" class="brand-input" value="${esc(g('pend-due', ym(p.due_period)))}" /></div>
-          <div><label class="brand-label" for="pend-proj">Loja</label><select id="pend-proj" class="brand-input"><option value="">Nenhuma</option>${D.projects.map(x => opt(x.id, x.name, g('pend-proj', p.project_id))).join('')}</select></div>
           <div><label class="brand-label" for="pend-prio">Prioridade</label><select id="pend-prio" class="brand-input">${Object.entries(PRIORITY_LABELS).map(([k, l]) => opt(k, l, g('pend-prio', p.priority || 'normal'))).join('')}</select></div>
           ${isNew ? '' : `<div><label class="brand-label" for="pend-status">Situação</label><select id="pend-status" class="brand-input" onchange="ModPendencias.statusHint()">${['aberta', 'em_analise', 'resolvida', 'cancelada'].map(s => opt(s, STATUS_LABELS[s], p.status)).join('')}</select></div>
           <div id="pend-closed-box" class="${OPEN.includes(p.status) ? 'hidden' : ''}"><label class="brand-label" for="pend-closed">Mês em que encerrou</label><input id="pend-closed" type="month" class="brand-input" value="${esc(closedYm(p) || curYm())}" /></div>`}
         </div>
         ${isNew ? `<div><label class="brand-label" for="pend-msg">Anotações / mensagem</label><textarea id="pend-msg" class="brand-input h-24" maxlength="8000">${esc(g('pend-msg'))}</textarea></div>${Anexos.field()}` : ''}
       </div>`;
+    },
+    storeHint() {
+      const el = $('pend-proj-hint'), id = val('pend-proj'); if (!el) return;
+      const st = id && id !== 'none' && !id.startsWith('c:');
+      const g = st ? UserStores.managers(id, this._D.profiles) : [];
+      el.textContent = !st ? '' : g.length ? `Vai para: ${g.map(u => u.full_name).join(', ')}` : 'Esta loja ainda não tem gerente cadastrado.';
+      el.className = 'text-xs mt-1 ' + (g.length ? 'text-emerald-700' : 'text-amber-700');
     },
     amountHint() {
       const el = $('pend-amount-hint'), s = val('pend-amount'), v = parseMoney(s); if (!el) return;
@@ -419,10 +529,10 @@
     // Lê e valida os campos. Devolve null se algo estiver errado (o aviso já foi mostrado).
     async _read() {
       const amount = parseMoney(val('pend-amount'));
-      if (!val('pend-subject') || !val('pend-recip') || !val('pend-period')) { UI.toast('Preencha título, destinatário e mês de abertura', 'warning'); return null; }
+      if (!val('pend-subject') || !val('pend-proj') || !val('pend-period')) { UI.toast('Preencha título, destino e mês de abertura', 'warning'); return null; }
       if (Number.isNaN(amount) || amount < 0 || amount > 999999999999) { UI.toast('Valor inválido. Exemplo: 1.234,56', 'warning'); $('pend-amount').focus(); return null; }
       if (val('pend-due') && val('pend-due') < val('pend-period')) { UI.toast('A previsão de encerramento é anterior à abertura', 'warning'); return null; }
-      const base = { subject: val('pend-subject'), recipient_id: val('pend-recip'), project_id: val('pend-proj') || null, accounting_period: val('pend-period') + '-01', priority: val('pend-prio') || 'normal' };
+      const base = { subject: val('pend-subject'), ...destOf(val('pend-proj')), accounting_period: val('pend-period') + '-01', priority: val('pend-prio') || 'normal' };
       const extra = { amount, account_code: val('pend-account') || null, subaccount: val('pend-sub') || null, department: val('pend-dept') || null, area: val('pend-area') || null, due_period: val('pend-due') ? val('pend-due') + '-01' : null };
       if (await Schema.ready()) return { ...base, ...extra };
       if (Object.values(extra).some(x => x !== null)) { UI.toast(Schema.msg, 'warning', 8000); return null; }
@@ -434,7 +544,7 @@
       UI.openModal({ title: '+ Nova Pendência', size: 'max-w-2xl',
         body: `${draft ? '<div id="pend-draft" class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800 mb-4 flex items-center justify-between gap-2"><span>📝 Recuperamos o que você estava digitando (as imagens precisam ser anexadas de novo).</span><button onclick="ModPendencias.dropDraft()" class="font-semibold underline whitespace-nowrap">Descartar</button></div>' : ''}${this._form({}, D, draft)}`,
         footer: `<button onclick="UI.closeModal()" class="${BTN2}">Cancelar</button><button onclick="ModPendencias.saveNew()" class="${BTN1}">Salvar pendência</button>` });
-      if (draft) this.amountHint();
+      if (draft) { this.amountHint(); this.storeHint(); }
       const save = () => {
         const o = Object.fromEntries(DRAFT.map(k => [k, $(k)?.value || '']));
         if (!['pend-subject', 'pend-amount', 'pend-account', 'pend-sub', 'pend-dept', 'pend-msg'].some(k => o[k].trim())) { clearDraft(); return; }
@@ -470,7 +580,7 @@
         if (!RBAC.can('canSendPend')) { UI.toast('Sem permissão', 'error'); return; }
         const row = await this._read(); if (!row) return;
         let warn = null;
-        try { await this._create({ ...row, sender_id: S.user.id, status: 'aberta' }, val('pend-msg'), Anexos.files); }
+        try { await this._create({ ...row, sender_id: S.user.id, recipient_id: null, status: 'aberta' }, val('pend-msg'), Anexos.files); }
         catch (e) { if (!e.created) throw e; warn = e.message; }
         clearDraft(); Anexos.reset(); UI.closeModal();
         if (warn) UI.toast(warn, 'warning', 10000); else UI.toast('Pendência salva!', 'success');
@@ -484,6 +594,7 @@
       if (!p || !canEdit(p)) { UI.toast('Só quem abriu a pendência ou o administrador pode editar', 'warning'); return; }
       UI.openModal({ title: '✏️ Editar pendência', size: 'max-w-2xl', body: this._form(p, D),
         footer: `<button onclick="ModPendencias.askDelete('${esc(id)}')" class="brand-btn border border-red-300 text-red-700 hover:bg-red-50 mr-auto">Excluir</button><button onclick="ModPendencias.openThread('${esc(id)}')" class="${BTN2}">Voltar</button><button onclick="ModPendencias.saveEdit('${esc(id)}')" class="${BTN1}">Salvar</button>` });
+      this.storeHint();
     },
     saveEdit(id) {
       return this._guard(async () => {
@@ -509,32 +620,34 @@
     },
 
     async openThread(id) {
-      const [p, { data: profiles }, { data: projects }] = await Promise.all([this._load(id), DB.get('profiles'), DB.get('projects'), Codes.load()]);
+      const [p, { data: profiles }, { data: projects }] = await Promise.all([this._load(id), DB.get('profiles'), DB.get('projects'), Codes.load(), UserStores.load()]);
+      if (p && !canSee(p)) { UI.toast('Você não tem acesso a esta pendência', 'warning'); return; }
       if (!p) { UI.toast('Pendência não encontrada', 'warning'); return; }
       Anexos.reset();
-      const who = x => profiles.find(u => u.id === x)?.full_name || '?', prj = projects.find(x => x.id === p.project_id), msgs = p.messages || [];
+      const who = x => profiles.find(u => u.id === x)?.full_name || '?', prj = projects.find(x => x.id === p.project_id), msgs = p.messages || [], mgrs = targetOf(p) === 'loja' ? UserStores.managers(p.project_id, profiles) : [], edit = canEdit(p), open = OPEN.includes(p.status);
       const cell = (l, v) => v ? `<div class="min-w-0"><p class="brand-label">${l}</p><p class="text-sm text-slate-800 break-words">${esc(v)}</p></div>` : '';
       UI.openModal({ title: `💬 ${p.subject}`, size: 'max-w-2xl', body: `<div class="space-y-4">
         <div class="flex items-start justify-between gap-3 flex-wrap"><div class="flex items-center gap-2 flex-wrap">${UI.badge(p.status)}<span class="text-xs text-slate-500">${PRIORITY_LABELS[p.priority] || ''}</span></div>${hasAmount(p) ? `<p class="text-2xl font-black text-slate-800">${Fmt.money(p.amount)}</p>` : ''}</div>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
-          ${cell('De', who(p.sender_id))}${cell('Para', p.recipient_id === p.sender_id ? 'Só acompanhar' : who(p.recipient_id))}${cell('Loja', prj?.name)}
+          ${cell('Para', { loja: prj ? 'Loja ' + prj.name.replace(/^Loja /, '') : '', contabilidade: 'Contabilidade', pessoal: 'Só acompanhar' }[targetOf(p)])}${targetOf(p) === 'contabilidade' ? cell('Sobre a loja', prj?.name) : ''}${cell('Aberta por', who(p.sender_id))}${cell(mgrs.length > 1 ? 'Gerentes' : 'Gerente', mgrs.map(u => u.full_name).join(', '))}${p.recipient_id && p.recipient_id !== p.sender_id ? cell('Destinatário', who(p.recipient_id)) : ''}
           ${cell('Conta contábil', Codes.conta(p.account_code))}${cell('Subconta', p.subaccount)}${cell('Departamento', Codes.dept(p.department))}${cell('Área', p.area)}
           ${cell('Abertura', Fmt.period(ym(p.accounting_period)))}${cell('Previsão', p.due_period && Fmt.period(ym(p.due_period)))}${OPEN.includes(p.status) ? '' : cell('Encerrada em', Fmt.period(closedYm(p)))}</div>
         ${msgs.length ? `<div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4 max-h-80 overflow-y-auto" id="msg-thread" onwheel="this.dataset.seen=1" ontouchmove="this.dataset.seen=1">${msgs.map(m => { const me = m.sender_id === S.user.id; return `<div class="flex ${me ? 'justify-end' : 'justify-start'}"><div class="max-w-[88%]"><p class="text-[10px] text-slate-400 mb-1 ${me ? 'text-right' : ''}">${esc(who(m.sender_id))} · ${Fmt.datetime(m.created_at)}</p><div class="${me ? 'bg-brand-800 text-white' : 'bg-white border border-slate-200'} rounded-xl px-4 py-3 text-sm whitespace-pre-wrap break-words">${esc(m.content_text || '')}${Anexos.html(m, me)}</div></div></div>`; }).join('')}</div>` : ''}
-        <textarea id="reply-msg" class="brand-input h-20" maxlength="8000" placeholder="Escreva uma resposta ou anotação…"></textarea>
+        <textarea id="reply-msg" class="brand-input h-20" maxlength="8000" aria-label="Comentário" placeholder="Escreva um comentário…"></textarea>
         ${Anexos.field()}
-        <div class="flex items-center justify-between flex-wrap gap-2"><div class="flex items-center gap-2"><label for="pend-new-status" class="text-xs text-slate-500 font-semibold">Situação:</label><select id="pend-new-status" class="brand-input py-1 text-xs" style="width:auto">${['aberta', 'em_analise', 'resolvida', 'cancelada'].map(s => opt(s, STATUS_LABELS[s], p.status)).join('')}</select></div><button onclick="ModPendencias.sendReply('${esc(id)}')" class="${BTN1} text-sm">Enviar</button></div>
-      </div>`, footer: `${canEdit(p) ? `<button onclick="ModPendencias.edit('${esc(id)}')" class="${BTN2} mr-auto">✏️ Editar</button>` : ''}<button onclick="UI.closeModal()" class="${BTN2}">Fechar</button>` });
-      this._status = p.status;
+        ${edit ? `<div class="flex items-center justify-between flex-wrap gap-2"><div class="flex items-center gap-2"><label for="pend-new-status" class="text-xs text-slate-500 font-semibold">Situação:</label><select id="pend-new-status" class="brand-input py-1 text-xs" style="width:auto">${['aberta', 'em_analise', 'resolvida', 'cancelada'].map(s => opt(s, STATUS_LABELS[s], p.status)).join('')}</select></div><button onclick="ModPendencias.sendReply('${esc(id)}')" class="${BTN1} text-sm">Enviar</button></div>`
+          : `<div class="flex justify-end flex-wrap gap-2"><button onclick="ModPendencias.sendReply('${esc(id)}')" class="${open ? BTN2 : BTN1}">💬 Enviar comentário</button>${open ? `<button onclick="ModPendencias.sendReply('${esc(id)}','resolvida')" class="brand-btn bg-emerald-600 text-white hover:bg-emerald-700">✔ Já foi resolvido</button>` : p.status === 'resolvida' ? `<button onclick="ModPendencias.sendReply('${esc(id)}','aberta')" class="${BTN2}">↩ Reabrir</button>` : ''}</div>`}
+      </div>`, footer: `${edit ? `<button onclick="ModPendencias.edit('${esc(id)}')" class="${BTN2} mr-auto">✏️ Editar</button>` : ''}<button onclick="UI.closeModal()" class="${BTN2}">Fechar</button>` });
+      this._status = p.status; this._open = ym(p.accounting_period);
       Anexos.fill($('msg-thread'), allAtts(p));
       setTimeout(() => { const t = $('msg-thread'); if (t) t.scrollTop = t.scrollHeight; }, 100);
     },
 
-    sendReply(id) {
+    sendReply(id, to) {
       return this._guard(async () => {
-        const txt = val('reply-msg'), st = val('pend-new-status'), files = Anexos.files, changed = st !== this._status;
-        if (!txt && !files.length && !changed) { UI.toast('Escreva uma mensagem, anexe uma imagem ou mude a situação', 'warning'); return; }
-        const upd = changed ? await this._statusRow(st) : { updated_at: new Date().toISOString() };
+        const txt = val('reply-msg'), st = to || val('pend-new-status') || this._status, files = Anexos.files, changed = st !== this._status;
+        if (!txt && !files.length && !changed) { UI.toast('Escreva um comentário ou anexe uma imagem', 'warning'); return; }
+        const upd = changed ? await this._statusRow(st, to === 'resolvida' ? [nowYm(), this._open].sort()[1] : '') : { updated_at: new Date().toISOString() };
         if (S.demoMode) {
           const { data: p } = await DB.getById('internal_pendencies', id); if (!p) return;
           const at = await Anexos.upload(id, files);
@@ -551,7 +664,7 @@
           }
           if (changed) await DB.update('internal_pendencies', id, upd);
         }
-        Anexos.reset(); UI.closeModal(); UI.toast(txt || files.length ? 'Resposta enviada!' : 'Situação atualizada', 'success'); await this._after();
+        Anexos.reset(); UI.closeModal(); UI.toast(changed ? (st === 'resolvida' ? 'Marcada como resolvida' : 'Situação atualizada') : 'Comentário enviado!', 'success'); await this._after();
       });
     },
 
@@ -660,7 +773,7 @@
       this.d = d; this.news = all.filter(x => !(x.id && have.has(String(x.id))));
       UI.openModal({ title: '⬆️ Importar pendências', size: 'max-w-md', body: `<div class="space-y-3 text-sm text-slate-700">
         <p><b>${this.news.length}</b> ${this.news.length === 1 ? 'pendência nova' : 'pendências novas'} no arquivo${all.length - this.news.length ? ` (${all.length - this.news.length} já ${all.length - this.news.length === 1 ? 'está' : 'estão'} no sistema e não ${all.length - this.news.length === 1 ? 'será repetida' : 'serão repetidas'})` : ''}. Também entram os nomes de contas e departamentos e as anotações dos meses.</p>
-        <p>Elas ficam em seu nome, como “só acompanhar”. Depois é só editar para enviar a alguém.</p>
+        <p>${scoped() ? 'Elas vão para a contabilidade.' : 'Elas ficam só para você. Para mandar a uma loja, abra a pendência e edite.'}</p>
         ${Array.isArray(d.funcionarios) && d.funcionarios.length ? '<p class="text-amber-700">O cadastro de funcionários do arquivo não será importado.</p>' : ''}<p id="pi-prog" class="font-semibold"></p></div>`,
         footer: `<button onclick="UI.closeModal()" class="${BTN2}">Cancelar</button><button id="pi-go" onclick="PendBackup.run()" class="${BTN1}">Importar</button>` });
     },
@@ -674,7 +787,7 @@
           const st = OLD_ST[x.status] || 'aberta', n = x.valor === '' || x.valor == null ? null : Number(x.valor), h = readHtml(x.anotacoes), files = [];
           for (const f of h.files) { try { files.push(await Anexos.prep(f)); } catch { lost++; } }
           const cut = (v, k) => String(v || '').trim().slice(0, k) || null;
-          const row = { sender_id: S.user.id, recipient_id: S.user.id, project_id: M._D.projects.find(p => p.name === x.loja)?.id || null, subject: String(x.titulo).trim().slice(0, 200), status: st, priority: PRIO[x.prioridade] !== undefined ? x.prioridade : 'normal',
+          const row = { sender_id: S.user.id, recipient_id: null, ...(scoped() ? { target: 'contabilidade', project_id: myStores()[0] } : { target: 'pessoal', project_id: null }), subject: String(x.titulo).trim().slice(0, 200), status: st, priority: PRIO[x.prioridade] !== undefined ? x.prioridade : 'normal',
             accounting_period: open + '-01', amount: Number.isFinite(n) && n >= 0 ? round2(n) : null, account_code: cut(x.conta, 60), subaccount: cut(x.subconta, 60), department: cut(x.departamento, 80), area: AREAS.includes(x.area) ? x.area : null,
             due_period: end + '-01', closed_period: st === 'resolvida' ? end + '-01' : null, import_ref: x.id ? String(x.id).slice(0, 80) : null };
           try { await M._create(row, h.text.slice(0, 8000), files); ok++; }

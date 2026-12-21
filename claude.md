@@ -1,6 +1,15 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-21 · app **1.9.1** · cache do SW `arf-v1.9.1` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-21 · app **1.10.1** · cache do SW `arf-v1.10.1` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## 2-X. Rodada 1.10.1 (2026-12-21) — pendência por loja, novos papéis e lojas isoladas
+**Pedido (Gama):** contabilidade direciona a pendência a uma loja; o gerente da loja vê, comenta ou marca como resolvida; o gerente também abre pendência; "as lojas não se veem, nenhuma informação".
+- **Papéis novos:** `gerente` (Gerente de Loja), `controller`, `gerente_contabilidade` (mesmas permissões do contador). Definidos no cadastro do usuário.
+- **Usuário ligado à loja** (`UserStores` em `pendencias.js`, tabela `profile_stores`): obrigatório para gerente, opcional para os demais fora da contabilidade. Quem está ligado a uma loja só vê os dados dela, em todo o sistema; Mapa das Lojas some para ele.
+- **Destino da pendência** (`internal_pendencies.target`): `loja`, `contabilidade` ou `pessoal`. Gerente só envia à contabilidade, pela própria loja. Contador, controller, gerente da contabilidade e admin veem todas, menos as pessoais dos outros.
+- **SQL `supabase/arf-1.10.1-pend-lojas.sql`** (idempotente, em transação; **aplicar antes de publicar**): políticas RESTRICTIVE `loja_*` nas tabelas e no storage, trigger `nf_store_guard_trg` (as RPCs de nota ignoram RLS), `pend_guard` reescrito (quem abriu edita os dados; quem recebe só marca resolvida ou reabre) e remoção de `arf_profiles_sel`, que mostrava nomes e e-mails a qualquer logado.
+- **Atenção:** não dar "Criar usuários" a quem é ligado a uma loja: a Edge Function `manage-user` usa service_role e não limita por loja.
+- **Testes:** SQL em pglite; Playwright no modo demo (perfis Renata Dias = Loja Norte, Tiago Rocha = Loja Sul). **Não testado:** gerente real no banco de produção.
 
 ## 2-W. Rodada 1.10.0 (2026-12-21) — pendências completas
 **Pedido:** levar para a tela Pendências as funções do arquivo `pendencias-contabeis.html` (valor etc.), com imagem e zoom.
@@ -10,7 +19,6 @@ Atualizado em 2026-12-21 · app **1.9.1** · cache do SW `arf-v1.9.1` · SQL ún
 - **Relatório** (`PendRel`), nomes de contas/departamentos (`pendency_codes`), anotações pessoais do mês (`period_notes`), backup e importação do .json do sistema antigo (`import_ref` evita repetir).
 - **Fora:** cadastro de funcionários do arquivo antigo (não tem ligação com pendências).
 - **SQL `supabase/arf-1.10-pendencias.sql`** (idempotente), aplicado em 2026-12-21. Sem ele a tela abre, avisa, e só os campos antigos são salvos.
-- **SQL `supabase/arf-1.10.1-pend-guard.sql`**: o trigger `pend_guard` do banco real só deixava mudar status e prioridade; agora quem abriu edita os dados e o destinatário muda só situação, prioridade e mês de encerramento.
 - **Testes:** Playwright no modo demo e com Supabase simulado; SQL em pglite com as colunas, políticas e trigger do banco real (conferidos em 2026-12-21).
 
 ## 2-V. Rodada 1.9.1 (2026-12-21) — correções da auditoria de uso

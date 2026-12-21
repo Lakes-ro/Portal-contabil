@@ -491,7 +491,7 @@
     f: { q: '', role: '', status: '' },
     async render() {
       if (!X.canUsers()) return X.denied('Seu papel não tem permissão para gerenciar usuários.');
-      const [{ data: profiles }, sec] = await Promise.all([DB.get('profiles'), X.sectors()]);
+      const [{ data: profiles }, sec] = await Promise.all([DB.get('profiles'), X.sectors(), UserStores.loadNames()]);
       this.D = { profiles, sectors: sec.list };
       UI.render(`<div class="p-6 fade-in"><div class="flex items-center justify-between mb-5 flex-wrap gap-3"><div><h1 class="text-xl font-bold text-slate-800">Usuários</h1><p class="text-sm text-slate-500 mt-0.5">${profiles.length} usuário(s) · crie, edite, desative, redefina a senha ou exclua</p></div>
         <button onclick="ModUsuarios.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm">+ Criar usuário</button></div>
@@ -509,11 +509,11 @@
       const { profiles, sectors } = this.D, q = this.f.q.trim().toLowerCase();
       const rows = profiles.filter(u => (!q || `${u.full_name || ''} ${u.email || ''} ${u.department || ''}`.toLowerCase().includes(q)) && (!this.f.role || u.role === this.f.role) && (!this.f.status || (this.f.status === 'ativo') === (u.is_active !== false)))
         .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '', 'pt-BR'));
-      el.innerHTML = rows.length === 0 ? UI.empty('Nenhum usuário encontrado', '👥') : `<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>Usuário</th><th>E-mail</th><th>Papel</th><th>Setor</th><th>Departamento</th><th>Status</th><th class="text-center">Ações</th></tr></thead><tbody>
+      el.innerHTML = rows.length === 0 ? UI.empty('Nenhum usuário encontrado', '👥') : `<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>Usuário</th><th>E-mail</th><th>Papel</th><th>Loja / setor</th><th>Departamento</th><th>Status</th><th class="text-center">Ações</th></tr></thead><tbody>
       ${rows.map(u => { const me = u.id === S.user.id, ok = canTouch(u), id = esc(u.id);
         return `<tr><td><div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0 bg-brand-600">${esc(Fmt.initials(u.full_name))}</div><p class="font-semibold text-slate-800 text-sm">${esc(u.full_name)}${me ? ' <span class="text-[10px] text-slate-400">(você)</span>' : ''}</p></div></td>
         <td class="text-slate-500 text-xs font-mono">${esc(u.email || '–')}</td><td><span class="badge bg-brand-100 text-brand-800">${esc(ROLE_LABELS[u.role] || u.role)}</span>${Object.keys(u.extra_perms || {}).filter(k => u.extra_perms[k]).length ? `<span class="badge bg-purple-100 text-purple-800 ml-1" title="${esc(PERMS.filter(p => u.extra_perms[p[0]]).map(p => p[1]).join(', '))}">+${Object.keys(u.extra_perms).filter(k => u.extra_perms[k]).length} extra</span>` : ''}</td>
-        <td class="text-xs text-slate-600">${esc(sectors.find(s => s.id === u.sector_id)?.name || '–')}</td><td class="text-slate-500 text-sm">${esc(u.department || '–')}</td>
+        <td class="text-xs text-slate-600">${UserStores.label(u) ? `📍 ${esc(UserStores.label(u))}<br>` : ''}${esc(sectors.find(s => s.id === u.sector_id)?.name || '–')}</td><td class="text-slate-500 text-sm">${esc(u.department || '–')}</td>
         <td>${u.is_active !== false ? '<span class="badge bg-emerald-100 text-emerald-700">Ativo</span>' : '<span class="badge bg-red-100 text-red-700">Inativo</span>'}</td>
         <td class="text-center">${ok ? `<div class="flex justify-center gap-1"><button onclick="ModUsuarios.editRole('${id}')" class="text-xs px-2 py-1 rounded hover:bg-slate-100" title="Editar">✏️</button>${X.actorPriv() && !me && !PRIV.includes(u.role) ? `<button onclick="ModUsuarios.openPerms('${id}')" class="text-xs px-2 py-1 rounded hover:bg-purple-50" title="Permissões extras desta pessoa">🔐</button>` : ''}<button onclick="ModUsuarios.resetPass('${id}')" class="text-xs px-2 py-1 rounded hover:bg-slate-100" title="Redefinir senha">🔑</button>${me ? '' : `<button onclick="ModUsuarios.toggleActive('${id}',${u.is_active === false})" class="text-xs px-2 py-1 rounded ${u.is_active !== false ? 'text-red-600 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'}" title="${u.is_active !== false ? 'Desativar' : 'Reativar'}">${u.is_active !== false ? '🚫' : '✅'}</button><button onclick="ModUsuarios.remove('${id}')" class="text-xs px-2 py-1 rounded hover:bg-red-50" title="Excluir">🗑️</button>`}</div>` : '<span class="text-xs text-slate-300" title="Somente administrador/desenvolvedor">🔒</span>'}</td></tr>`; }).join('')}</tbody></table></div>`;
     },
@@ -530,7 +530,7 @@
         <div><label class="brand-label" for="un-dept">Departamento</label><input id="un-dept" class="brand-input" maxlength="80" /></div>
         <div id="usr-error" class="hidden bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700"></div></div>`,
         footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button id="usr-save-btn" onclick="ModUsuarios.saveNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Criar usuário</button>` });
-      this.genFill('un-pass');
+      this.genFill('un-pass'); UserStores.mount('un-role');
     },
     async saveNew() {
       const g = id => (document.getElementById(id)?.value || '').trim();
@@ -540,10 +540,13 @@
       if (name.length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { UI.toast('Informe nome e um e-mail válido', 'warning'); return; }
       if (!S.demoMode && pass.length < 8) { UI.toast('A senha deve ter ao menos 8 caracteres', 'warning'); return; }
       if (PRIV.includes(role) && !X.actorPriv()) { UI.toast('Somente administrador/desenvolvedor atribui este papel', 'error'); return; }
+      const sWarn = UserStores.check(role), stores = UserStores.read(role); if (sWarn) { UI.toast(sWarn, 'warning'); return; }
       err?.classList.add('hidden'); if (btn) { btn.disabled = true; btn.textContent = 'Criando…'; }
       try {
-        if (S.demoMode) await DB.insert('profiles', { full_name: name, email, role, department: dept, sector_id: sector, is_active: true });
-        else await manage({ action: 'create', email, password: pass, full_name: name, role, department: dept, sector_id: sector });
+        const novo = S.demoMode ? (await DB.insert('profiles', { full_name: name, email, role, department: dept, sector_id: sector, is_active: true })).data
+          : await manage({ action: 'create', email, password: pass, full_name: name, role, department: dept, sector_id: sector });
+        // O usuário já existe: falha aqui vira aviso, para a senha inicial não se perder.
+        if (stores.length) { try { await UserStores.save(novo.id, stores); } catch (e) { UI.toast('Usuário criado, mas a loja não foi gravada. Edite o usuário e marque a loja. ' + e.message, 'error', 10000); } }
         UI.closeModal(); await this.render(); this.showCred(name, email, S.demoMode ? '' : pass, 'Usuário criado');
       } catch (e) {
         const m = { 'User already registered': 'Este e-mail já está cadastrado.', 'A user with this email address has already been registered': 'Este e-mail já está cadastrado.' };
@@ -570,16 +573,19 @@
         <div><label class="brand-label" for="ue-dept">Departamento</label><input id="ue-dept" class="brand-input" maxlength="80" value="${esc(u.department || '')}" /></div>
         <div id="ue-error" class="hidden bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700"></div></div>`,
         footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="ModUsuarios.saveRole('${esc(id)}')" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Salvar</button>` });
+      UserStores.mount('ue-role', id);
     },
     async saveRole(id) {
       const g = x => (document.getElementById(x)?.value || '').trim();
       const u = this.D.profiles.find(p => p.id === id) || {}; const name = g('ue-name'), err = document.getElementById('ue-error');
       if (name.length < 2) { UI.toast('Informe o nome', 'warning'); return; }
+      const newRole = g('ue-role') || u.role, sWarn = UserStores.check(newRole), stores = UserStores.read(newRole); if (sWarn) { UI.toast(sWarn, 'warning'); return; }
       const f = { full_name: name, department: g('ue-dept') || null, sector_id: g('ue-sector') || null };
       const roleEl = document.getElementById('ue-role'); if (roleEl && !roleEl.disabled && roleEl.value !== u.role) f.role = roleEl.value;
       try {
         if (S.demoMode) await DB.update('profiles', id, f);
         else { const body = { action: 'update', id, ...f }; const em = g('ue-email').toLowerCase(); if (em && em !== (u.email || '').toLowerCase()) body.email = em; await manage(body); }
+        if (id !== S.user.id) await UserStores.save(id, stores);
       } catch (e) { if (err) { err.textContent = X.sqlHint(e); err.classList.remove('hidden'); } return; }
       UI.closeModal(); UI.toast('✅ Usuário atualizado', 'success'); await this.render();
     },

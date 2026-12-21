@@ -1,11 +1,11 @@
 // =====================================================
-// ARF – Service Worker  |  sw.js  |  v1.10.0
+// ARF – Service Worker  |  sw.js  |  v1.10.1
 // Navegação, index.html, app.js, info.js, compat.js, extras.js, mapa.js, imob3d.js, pendencias.js e manifest: network-first com timeout de 4 s (cai no cache se a rede estiver lenta/offline).
 // Demais assets (ícones, vendor/ — inclusive three-arf.min.js, baixado só ao abrir o 3D): cache-first. Supabase e outras origens: nunca interceptados.
 // Para publicar uma versão nova, incremente CACHE_NAME.
 // =====================================================
 
-const CACHE_NAME   = 'arf-v1.10.0';
+const CACHE_NAME   = 'arf-v1.10.1';
 const OFFLINE_PAGE = './index.html';
 const NET_TIMEOUT  = 4000;
 
