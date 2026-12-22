@@ -12,13 +12,17 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png"/>
   <link rel="manifest" href="manifest.json"/>
   <title>ARF - Gestão Contábil</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>tailwind.config={theme:{extend:{colors:{brand:{950:'#071525',900:'#0B2035',800:'#0F2D4E',700:'#153D6B',600:'#1A4B7A',500:'#2060A0',400:'#3B82C4',200:'#93C5E8',100:'#DBEEFF',50:'#F0F7FF'}}}}}</script>
-  <!-- Bibliotecas locais (vendor/); se a pasta não estiver publicada, cai para o CDN com versão fixa -->
-  <script src="vendor/qrcode.min.js" onerror="document.write('<script src=&quot;https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js&quot;><\/script>')"></script>
-  <script src="vendor/supabase.js" onerror="document.write('<script src=&quot;https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js&quot;><\/script>')"></script>
+  <!-- Nada aqui pode segurar a primeira pintura: o "Carregando..." precisa aparecer antes de qualquer JavaScript externo -->
+  <link rel="preconnect" href="https://wssgkqonuxgupxuyxtyv.supabase.co" crossorigin/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"/>
+  <script>
+    /* arfStyles: o painel só aparece depois que o Tailwind carregou (ou falhou) */
+    window.arfStyles=new Promise(function(ok){window._arfStylesOk=ok});
+    function arfTailwindOk(){tailwind.config={theme:{extend:{colors:{brand:{950:'#071525',900:'#0B2035',800:'#0F2D4E',700:'#153D6B',600:'#1A4B7A',500:'#2060A0',400:'#3B82C4',200:'#93C5E8',100:'#DBEEFF',50:'#F0F7FF'}}}}};_arfStylesOk()}
+  </script>
+  <script async src="https://cdn.tailwindcss.com" onload="arfTailwindOk()" onerror="_arfStylesOk()"></script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
     *{font-family:'Inter',system-ui,sans-serif}
     #sidebar-nav::-webkit-scrollbar{width:3px}
     #sidebar-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:2px}
@@ -66,14 +70,72 @@
     .brand-table tbody td{padding:.75rem 1rem;color:#334155;border-bottom:1px solid #F1F5F9}
     .brand-table tbody tr:hover{background:#F8FAFC}
     #pix-qr-code canvas,#pix-qr-code img{border-radius:8px}
+    /* Tela de abertura: estilos próprios, não depende do Tailwind */
+    #boot-screen{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:1.5rem;text-align:center;color:#fff;background:linear-gradient(135deg,#071525 0%,#0F2D4E 55%,#1A4B7A 100%)}
+    #boot-logo{width:72px;height:72px;margin:0 auto 1rem;border-radius:1.1rem;background:rgba(255,255,255,.14);box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:1.6rem;font-weight:900}
+    #boot-name{font-size:1.15rem;font-weight:800;margin:0 0 1.5rem}
+    #boot-screen p{margin:0;font-size:.9rem;line-height:1.5;color:#DBEEFF}
+    #boot-spin{width:30px;height:30px;margin:0 auto .9rem;border:3px solid rgba(255,255,255,.2);border-top-color:#93C5E8;border-radius:50%;animation:bootSpin .8s linear infinite}
+    #boot-screen button{margin-top:1.1rem;padding:.75rem 1.5rem;border:0;border-radius:.625rem;background:#fff;color:#0F2D4E;font-size:.95rem;font-weight:700;font-family:inherit;cursor:pointer}
+    #boot-screen button.boot-link{display:block;margin:.9rem auto 0;padding:.4rem;background:none;color:#93C5E8;font-size:.8rem;font-weight:500;text-decoration:underline}
+    #boot-error{max-width:340px}
+    #boot-error h2{font-size:1.05rem;font-weight:700;margin:0 0 .5rem}
+    /* Só acrescenta uma ajuda se a rede estiver lenta; não decide qual tela mostrar */
+    #boot-slow{visibility:hidden;margin-top:1.5rem;animation:bootSlow 0s linear 12s forwards}
+    @keyframes bootSpin{to{transform:rotate(360deg)}}
+    @keyframes bootSlow{to{visibility:visible}}
     @media print{#sidebar,#topbar,#install-banner,#toast-container{display:none!important}}
   </style>
 </head>
 <body class="h-full bg-slate-100 antialiased overflow-hidden">
 
+<!-- ========================== ABERTURA (primeira tela, sempre) ========================== -->
+<div id="boot-screen">
+  <div>
+    <div id="boot-logo">ARF</div>
+    <h1 id="boot-name">ARF Gestão Contábil</h1>
+    <div id="boot-loading" role="status">
+      <div id="boot-spin" aria-hidden="true"></div>
+      <p>Carregando...</p>
+      <div id="boot-slow"><p>A conexão está lenta. Você pode aguardar ou tentar de novo.</p><button type="button" onclick="arfRetry()">Tentar de novo</button></div>
+    </div>
+    <div id="boot-error" role="alert" style="display:none">
+      <h2 id="boot-error-title"></h2><p id="boot-error-msg"></p>
+      <button type="button" onclick="arfRetry()">Tentar de novo</button>
+      <button type="button" id="boot-other" class="boot-link" style="display:none" onclick="Auth.forgetSession()">Entrar com outra conta</button>
+    </div>
+  </div>
+</div>
+<script>
+/* Tela de abertura. Funciona sozinha, mesmo se o app.js não chegar a carregar.
+   arfBoot('loading' | 'error' | 'hide', mensagem) */
+var arfBootState='loading';
+function arfBoot(state,msg){
+  var $=function(id){return document.getElementById(id)};
+  arfBootState=state;
+  $('boot-screen').style.display=state==='hide'?'none':'flex';
+  $('boot-loading').style.display=state==='loading'?'':'none';
+  $('boot-error').style.display=state==='error'?'':'none';
+  if(state!=='error')return;
+  $('boot-error-title').textContent=navigator.onLine===false?'Você está sem internet':'Não foi possível conectar';
+  $('boot-error-msg').textContent=msg||'Verifique sua internet e tente de novo. Você continua conectado à sua conta.';
+}
+function arfRetry(){
+  if(navigator.onLine===false)return arfBoot('error','Ainda sem internet. Assim que a conexão voltar, o app abre sozinho.');
+  location.reload();
+}
+window.addEventListener('online',function(){if(arfBootState==='error')arfRetry()});
+/* Nome, logo e cor escolhidos em Personalização (última versão vista neste aparelho) */
+try{(function(c){
+  if(c.logo)document.getElementById('boot-logo').textContent=c.logo;
+  if(c.name)document.getElementById('boot-name').textContent=c.name;
+  if(/^#[0-9a-f]{6}$/i.test(c.color||''))document.getElementById('boot-screen').style.background=c.color;
+})(JSON.parse(localStorage.getItem('arf_custom_cache')||'{}')||{})}catch(e){}
+</script>
+
 <!-- ========================== LOGIN PAGE ========================== -->
 <div id="login-page"
-     style="position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:1rem;background:linear-gradient(135deg,#071525 0%,#0F2D4E 55%,#1A4B7A 100%)">
+     style="position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:1rem;background:linear-gradient(135deg,#071525 0%,#0F2D4E 55%,#1A4B7A 100%)">
   <div style="position:absolute;inset:0;overflow:hidden;pointer-events:none">
     <div style="position:absolute;top:20%;left:15%;width:300px;height:300px;background:rgba(59,130,196,.08);border-radius:50%;filter:blur(60px)"></div>
     <div style="position:absolute;bottom:20%;right:15%;width:350px;height:350px;background:rgba(32,96,160,.1);border-radius:50%;filter:blur(80px)"></div>
@@ -111,7 +173,7 @@
         Entrar no modo demonstração
       </button>
     </div>
-    <p style="text-align:center;font-size:.68rem;color:#CBD5E1;margin-top:.75rem">v1.10.1</p>
+    <p style="text-align:center;font-size:.68rem;color:#CBD5E1;margin-top:.75rem">v1.10.2</p>
   </div>
 </div>
 
@@ -262,7 +324,11 @@
 <!-- TOASTS -->
 <div id="toast-container" class="fixed bottom-24 right-4 z-[80] flex flex-col gap-2 pointer-events-none" aria-live="polite"></div>
 
-<script src="app.js"></script>
+<!-- Bibliotecas locais (vendor/); se a pasta não estiver publicada, cai para o CDN com versão fixa -->
+<script src="vendor/supabase.js" onerror="document.write('<script src=&quot;https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js&quot;><\/script>')"></script>
+<!-- QR Code só é usado no Pix: carrega sem segurar a abertura -->
+<script async src="vendor/qrcode.min.js" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';document.head.appendChild(s)"></script>
+<script src="app.js" onerror="arfBoot('error')"></script>
 <script src="info.js"></script>
 <script src="compat.js"></script>
 <script src="extras.js"></script>

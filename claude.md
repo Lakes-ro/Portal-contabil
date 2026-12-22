@@ -1,6 +1,16 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-21 · app **1.10.1** · cache do SW `arf-v1.10.1` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-22 · app **1.10.2** · cache do SW `arf-v1.10.2` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## 2-Y. Rodada 1.10.2 (2026-12-22) — abertura sem piscar o login
+**Pedido (Gama):** quem já está logado nunca pode ver o login ao abrir ou atualizar; falha de conexão não pode pedir senha nem apagar a sessão.
+- **Telas:** `#boot-screen` ("Carregando..." e aviso com "Tentar de novo") está no HTML inicial, com estilo próprio, antes de qualquer script externo. `#login-page` nasce oculto. Quem troca de tela é só `Screen.show('loading'|'error'|'login'|'app')`, em `app.js`.
+- **Decisão:** `Auth.restore()` usa só o resultado de `Auth.checkSession()`: sessão, `null` (login) ou `'conn'` (aviso). Sem sessão mas com a chave ainda guardada = o servidor não respondeu → aviso. O texto "A conexão está lenta" (12 s, CSS) é só ajuda, não troca de tela.
+- **Painel:** montado por baixo da abertura e mostrado pronto. `Auth._run` descarta aberturas antigas (saiu ou trocou de usuário no meio).
+- **Buscas:** perfil, papéis, personalização e lojas do usuário em paralelo. Nova busca necessária antes do painel: `Auth.preload.push(fn)`; lance erro se `isConnError(e)`. Favoritos e selos do menu vêm depois da primeira tela.
+- **Scripts:** Tailwind (`arfStyles`), fonte e QR Code não bloqueiam mais a primeira pintura.
+- **Sair sem internet** agora apaga a sessão do aparelho.
+- **Testes:** Supabase simulado; Chromium em 4 tamanhos e WebKitGTK (motor do Safari). **Não testado:** Safari e aparelhos reais, conta real.
 
 ## 2-X. Rodada 1.10.1 (2026-12-21) — pendência por loja, novos papéis e lojas isoladas
 **Pedido (Gama):** contabilidade direciona a pendência a uma loja; o gerente da loja vê, comenta ou marca como resolvida; o gerente também abre pendência; "as lojas não se veem, nenhuma informação".
