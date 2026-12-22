@@ -122,10 +122,11 @@
     });
   };
   X.updateConfBadge = async () => {
-    const el = document.getElementById('badge-conf'); if (!el) return;
+    const el = document.getElementById('badge-conf'), u = S.user; if (!el) return;
     try {
       if (!X.canSeeConf()) { el.classList.add('hidden'); return; }
       const { data } = await DB.get('notes_fiscal');
+      if (S.user !== u) return;
       if (!S.demoMode && data.length && !('launch_status' in data[0])) { el.classList.add('hidden'); return; }
       const ct = data.filter(n => n.status !== 'cancelada' && ['a_lancar', 'em_analise'].includes(lsOf(n))).length;
       el.textContent = ct; el.classList.toggle('hidden', ct === 0);
@@ -1043,9 +1044,10 @@ ${devolv.length && !seeAll ? `<div class="bg-red-50 border border-red-200 rounde
   const _boot = App.boot.bind(App);
   App.boot = async function () {
     X.ensureDemo();
-    const me = await X.myProfile(); if (S.user) { S.user.sector_id = me.sector_id || null; S.user.extra_perms = me.extra_perms || {}; }
-    await _boot();
-    X.applyNavPerms(); X.updateConfBadge();
+    // no modo real o perfil acabou de ser lido no login (app.js)
+    if (S.demoMode) { const me = await X.myProfile(); if (S.user) { S.user.sector_id = me.sector_id || null; S.user.extra_perms = me.extra_perms || {}; } }
+    await _boot();   // o selo da Conferência vem junto com App.updateBadges
+    X.applyNavPerms();
     await Demo.mount(); Tour.maybeStart();
   };
   const _ub = App.updateBadges.bind(App);

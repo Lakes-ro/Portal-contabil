@@ -115,7 +115,7 @@
   const UserStores = {
     links: [],
     async load() {
-      try { this.links = (await DB.get('profile_stores')).data; this.missing = false; } catch (e) { console.warn('[ARF] profile_stores', e.message); this.links = []; this.missing = true; }
+      try { this.links = (await DB.get('profile_stores')).data; this.missing = false; this.error = null; } catch (e) { this.error = e; console.warn('[ARF] profile_stores', e.message); this.links = []; this.missing = true; }
       return this.links;
     },
     of(uid) { return this.links.filter(l => l.profile_id === uid).map(l => l.store_id); },
@@ -185,7 +185,9 @@
     DB._save(d);
   }
   const _boot = App.boot.bind(App);
-  App.boot = async function () { seedDemo(); await UserStores.load(); await _boot(); navScope(); };
+  // No modo real as lojas do usuário chegam junto com o perfil. Sem conexão, a abertura avisa em vez de mostrar o painel errado.
+  Auth.preload.push(async () => { await UserStores.load(); if (isConnError(UserStores.error)) throw UserStores.error; });
+  App.boot = async function () { seedDemo(); if (S.demoMode) await UserStores.load(); await _boot(); navScope(); };
   const _switch = Demo.switchTo.bind(Demo);
   Demo.switchTo = async function (id) {
     // o seletor precisa enxergar todos os perfis, mesmo quando o perfil atual é limitado a uma loja

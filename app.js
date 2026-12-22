@@ -32,19 +32,38 @@ const _sbReady = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL) &
 // 1.9.3: "Failed to fetch" intermitente (o pedido nem chega ao Supabase — conexão parada após a aba
 // ficar ociosa, rede instável, antivírus). Leituras e o login tentam de novo até 2 vezes antes de falhar.
 // Gravações (POST/PATCH/DELETE) não repetem, para nunca duplicar um lançamento.
+// Avisa a abertura assim que a renovação da sessão falha por conexão (o supabase-js insiste por até 30 s em silêncio).
+let refresh5xx = 0, _refreshFailed = () => {};
+const _refreshFailure = new Promise(ok => { _refreshFailed = () => ok('conn'); });
 const _arfFetch = async (input, init = {}) => {
   const url = typeof input === 'string' ? input : (input && input.url) || '';
   const method = String(init.method || (input && input.method) || 'GET').toUpperCase();
   const retriable = method === 'GET' || method === 'HEAD' || /\/auth\/v1\/token/.test(url);
+  const refresh = /\/auth\/v1\/token\?grant_type=refresh_token/.test(url);
   for (let i = 0; ; i++) {
-    try { return await fetch(input, init); }
-    catch (e) {
-      if (!retriable || i >= 2 || init.signal?.aborted || e?.name === 'AbortError') throw e;
+    try {
+      const res = await fetch(input, init);
+      if (refresh) { refresh5xx = res.status >= 500 ? refresh5xx + 1 : 0; if (refresh5xx >= 3) _refreshFailed(); }
+      // Resposta que não veio do Supabase (portal de Wi-Fi, proxy) ou limite de tentativas: é falha de
+      // conexão, não sessão inválida. Sem isto o supabase-js apagaria a sessão guardada.
+      if (refresh && res.status < 500 && (res.status === 408 || res.status === 429 || !/json/i.test(res.headers.get('content-type') || ''))) throw new TypeError('Failed to fetch');
+      return res;
+    } catch (e) {
+      if (!retriable || i >= 2 || init.signal?.aborted || e?.name === 'AbortError') {
+        if (refresh) _refreshFailed();
+        // Na abertura, 3 falhas seguidas já bastam para mostrar o aviso: 'AbortError' impede que o supabase-js
+        // recomece tudo por mais 3 vezes (~15 s de espera). Com o app aberto ele continua insistindo.
+        if (retriable && Screen.current === 'loading' && /\/rest\/v1\//.test(url)) throw Object.assign(new Error('Failed to fetch'), { name: 'AbortError' });
+        throw e;
+      }
       console.warn('[ARF] rede falhou, tentando de novo:', method, url.split('?')[0], e?.message);
       await new Promise(r => setTimeout(r, 700 * (i + 1)));
     }
   }
 };
+// Havia sessão guardada neste aparelho antes de abrir? (o supabase-js apaga a chave quando o servidor a recusa)
+const _sessionKey = _sbReady ? `sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token` : '';
+const _hadSession = !!_lsGet(_sessionKey);
 const sbClient = _sbReady && typeof supabase !== 'undefined'
   ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: _arfFetch } })
   : null;
@@ -56,12 +75,62 @@ window.addEventListener('unhandledrejection', e => {
 });
 
 // ── AUTH MODULE ───────────────────────────────────────────────────
-const Auth = {
-  async checkSession() {
-    if (!sbClient) return null;
-    try { const { data } = await sbClient.auth.getSession(); return data?.session || null; }
-    catch { return null; }
+// Falha de internet ou do servidor (≠ permissão, senha ou dado inválido, que vêm com código do Postgres/PostgREST)
+const isConnError = e => {
+  const c = e?.cause || e;
+  return /failed to fetch|networkerror|network request failed|load failed|sem conexão/i.test(`${e?.message || ''} ${c?.message || ''}`)
+    || c?.name === 'AuthRetryableFetchError' || /^PGRST00/.test(c?.code || '')
+    || (!!c && !(c instanceof Error) && !c.code);   // resposta 5xx sem código (gateway fora do ar)
+};
+
+// ── QUAL TELA APARECE ─────────────────────────────────────────────
+// A abertura (#boot-screen, no HTML inicial) cobre tudo até a sessão ser conferida e o painel estar pronto.
+const Screen = {
+  current: 'loading',
+  show(name, msg) {   // loading | error | login | app
+    this.current = name;
+    window.arfBoot?.(name === 'loading' || name === 'error' ? name : 'hide', msg);
+    const lp = document.getElementById('login-page'); if (lp) lp.style.display = name === 'login' ? 'flex' : 'none';
+    if (name === 'login') document.getElementById('app-layout')?.classList.add('hidden');
+    const other = document.getElementById('boot-other'); if (other) other.style.display = name === 'error' && _lsGet(_sessionKey) ? '' : 'none';
   },
+};
+
+const Auth = {
+  preload: [],   // buscas que o painel precisa e que não dependem do perfil (compat.js e pendencias.js acrescentam)
+  _run: 0,       // muda a cada entrada/saída: uma abertura antiga que termine depois é ignorada
+
+  // Confere a sessão guardada. Devolve 'conn' (não deu para conferir), a sessão ou null (precisa de login).
+  async checkSession() {
+    if (!sbClient) return _sbReady ? 'conn' : null;   // configurado, mas a biblioteca não carregou
+    if (_hadSession && navigator.onLine === false) return 'conn';
+    const check = async () => {
+      const { error } = await sbClient.auth.initialize();   // inclui os links de recuperação de senha
+      const { data } = await sbClient.auth.getSession();
+      if (data?.session) return data.session;
+      // Sem sessão, mas a chave continua guardada: o servidor não a recusou, só não respondeu.
+      return _lsGet(_sessionKey) || isConnError(error) ? 'conn' : null;
+    };
+    try { return await Promise.race([check(), _refreshFailure]); }
+    catch (e) { console.error('[ARF] sessão:', e); return 'conn'; }
+  },
+
+  // Decide a primeira tela só pelo resultado da conferência
+  async restore() {
+    const run = this._run;
+    const session = await this.checkSession();
+    if (run !== this._run) return;
+    if (session === 'conn') return Screen.show('error');
+    if (session?.user) return this._onLoginSuccess(session.user);
+    await window.arfStyles;
+    if (run !== this._run) return;
+    this._resetUI();
+    if (_hadSession) this._showError('Sua sessão expirou. Entre novamente.');
+  },
+
+  // "Entrar com outra conta" no aviso de conexão: só apaga a sessão porque a pessoa pediu
+  forgetSession() { this._clearStored(); location.reload(); },
+  _clearStored() { try { [_sessionKey, _sessionKey + '-user', _sessionKey + '-code-verifier'].forEach(k => localStorage.removeItem(k)); } catch {} },
 
   _showError(msg) {
     const el = document.getElementById('login-error');
@@ -110,64 +179,94 @@ const Auth = {
     }
   },
 
+  async _fetchProfile(id) {
+    const { data, error, status } = await sbClient.from('profiles').select('*').eq('id', id).maybeSingle();
+    if (error) throw Object.assign(new Error(error.message || 'erro desconhecido'), { cause: error, expired: status === 401 });
+    return data;
+  },
+
   // O papel vem SEMPRE do banco (tabela profiles). O cliente nunca cria perfil nem promove ninguém.
-  async _onLoginSuccess(authUser) {
-    let profile = null;
+  // O painel é montado por baixo da tela "Carregando..." e só aparece pronto.
+  async _onLoginSuccess(authUser, refreshed) {
+    const run = ++this._run, stale = () => run !== this._run;
+    Screen.show('loading');
+    S.user = null; S.demoMode = false; S.sbClient = sbClient;
+    let profile;
     try {
-      const { data, error } = await sbClient.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
-      if (error) throw error;
-      profile = data;
+      [profile] = await Promise.all([this._fetchProfile(authUser.id), ...this.preload.map(f => f())]);
     } catch (err) {
-      console.error('[ARF] perfil:', err);
-      return this._reject('Não foi possível carregar seu perfil: ' + (err.message || 'erro desconhecido'));
+      if (stale()) return;
+      console.error('[ARF] abertura:', err);
+      if (!err.expired) return Screen.show('error');
+      // O servidor recusou o token (sessão vencida ou relógio do aparelho errado): renova uma vez antes de pedir a senha.
+      const r = refreshed ? null : await sbClient.auth.refreshSession();
+      if (stale()) return;
+      if (r?.data?.session) return this._onLoginSuccess(r.data.session.user, true);
+      if (r && (r.error?.name === 'AuthRetryableFetchError' || isConnError(r.error))) return Screen.show('error');
+      this._run++; S.demoMode = true; S.sbClient = null; this._clearStored(); this._resetUI();
+      return this._showError('Sua sessão expirou. Entre novamente.');
     }
+    if (stale()) return;
     if (!profile) return this._reject('Seu usuário ainda não tem perfil liberado. Peça ao administrador.');
     if (profile.is_active === false) return this._reject('Usuário desativado. Procure o administrador.');
 
     const role = (profile.role && profile.role !== 'demo' && ROLE_LABELS[profile.role]) ? profile.role : 'caixa';
-    S.user = { id: profile.id, full_name: profile.full_name || authUser.email, role, email: authUser.email || profile.email || '' };
-    S.demoMode = false;
-    S.sbClient = sbClient;
-    this._showApp();
-    await App.boot();
+    S.user = { id: profile.id, full_name: profile.full_name || authUser.email, role, email: authUser.email || profile.email || '', sector_id: profile.sector_id || null, extra_perms: profile.extra_perms || {} };
+    await this._openApp(run);
+  },
+
+  async _openApp(run) {
+    document.getElementById('app-layout')?.classList.remove('hidden');   // ainda coberto pela abertura
+    let failure = null;
+    try { await App.boot(); failure = App.navError; } catch (e) { failure = e; }
+    if (run !== this._run) return;
+    if (failure) {
+      console.error('[ARF] painel:', failure);
+      if (isConnError(failure)) return Screen.show('error');
+    }
+    await window.arfStyles;
+    // dois quadros para o Tailwind gerar as classes do conteúdo novo (o timer cobre abas em segundo plano)
+    await new Promise(ok => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 300); });
+    if (run !== this._run) return;
+    Screen.show('app');
+    if (this._recovery) { this._recovery = false; this.showNewPasswordForm(); }
   },
 
   async _reject(msg) {
-    S.demoMode = true;
+    this._run++; S.demoMode = true; S.user = null;
     try { await sbClient?.auth.signOut(); } catch {}
     this._resetUI();
     this._showError(msg);
   },
 
   enterDemoMode() {
+    const run = ++this._run;
+    Screen.show('loading');
     S.user = { id: 'demo', full_name: 'Usuário Demo', role: 'admin', email: '' };
     S.demoMode = true;
     S.sbClient = null;
     DB.init();
-    this._showApp();
-    App.boot();
-  },
-
-  _showApp() {
-    const lp = document.getElementById('login-page');
-    if (lp) lp.style.display = 'none';
-    document.getElementById('app-layout')?.classList.remove('hidden');
+    return this._openApp(run);
   },
 
   _resetUI() {
     UI.closeModal();
-    document.getElementById('app-layout')?.classList.add('hidden');
     const mc = document.getElementById('main-content'); if (mc) mc.innerHTML = '';
-    const lp = document.getElementById('login-page'); if (lp) lp.style.display = 'flex';
     document.getElementById('login-form')?.reset();
     const errEl = document.getElementById('login-error'); if (errEl) errEl.style.display = 'none';
     this._resetBtn();
+    Screen.show('login');
   },
 
   async logout() {
     const wasReal = !S.demoMode;
+    this._run++;
     S.demoMode = true; S.user = null; S.sbClient = null;   // antes do signOut: evita o listener reagir
-    if (sbClient && wasReal) { try { await sbClient.auth.signOut(); } catch {} }
+    if (sbClient && wasReal) {
+      let error = null;
+      try { ({ error } = await sbClient.auth.signOut()); } catch (e) { error = e; }
+      if (error) this._clearStored();   // sem internet o supabase-js mantém a sessão; quem saiu não pode voltar logado
+    }
     this._resetUI();
   },
 
@@ -202,9 +301,15 @@ const Auth = {
 
 if (sbClient) {
   // Sessão expirada / logout em outra aba
-  sbClient.auth.onAuthStateChange(event => {
-    if (event === 'PASSWORD_RECOVERY') setTimeout(() => Auth.showNewPasswordForm(), 800);
+  sbClient.auth.onAuthStateChange((event, session) => {
+    // o formulário de nova senha abre quando o painel estiver pronto
+    if (event === 'PASSWORD_RECOVERY') { if (Screen.current === 'app') Auth.showNewPasswordForm(); else Auth._recovery = true; }
+    // a renovação que tinha falhado deu certo enquanto o aviso estava na tela
+    if (event === 'TOKEN_REFRESHED' && Screen.current === 'error') window.arfRetry?.();
+    // outra pessoa entrou em outra aba: recarrega para não misturar os dados
+    if (event === 'SIGNED_IN' && !S.demoMode && S.user && session?.user && session.user.id !== S.user.id) location.reload();
     if (event === 'SIGNED_OUT' && !S.demoMode) {
+      Auth._run++;
       S.demoMode = true; S.user = null; S.sbClient = null;
       Auth._resetUI();
       UI.toast('Sessão encerrada. Entre novamente.', 'info');
@@ -1320,12 +1425,12 @@ const App={
   async navigate(module){
     const m=this.MODULE_MAP[module];if(!m||!S.user)return;
     if(m.perm&&!RBAC.can(m.perm)){UI.toast('Seu papel não tem acesso a este módulo.','warning');return;}
-    S.module=module;UI.loading();
+    S.module=module;this.navError=null;UI.loading();
     document.getElementById('breadcrumb-current').textContent=m.label;
     document.querySelectorAll('.nav-item').forEach(el=>el.classList.remove('active'));
     document.querySelectorAll(`[data-module="${module}"]`).forEach(el=>el.classList.add('active'));
     try{await m.mod();}
-    catch(e){console.error('[ARF]',e);UI.render(`<div class="p-6"><div class="bg-red-50 border border-red-200 rounded-xl p-5"><p class="font-bold text-red-700">Erro ao carregar módulo</p><pre class="text-xs text-red-500 mt-2 whitespace-pre-wrap">${esc(e.message)}</pre></div></div>`);}
+    catch(e){this.navError=e;console.error('[ARF]',e);UI.render(`<div class="p-6"><div class="bg-red-50 border border-red-200 rounded-xl p-5"><p class="font-bold text-red-700">Erro ao carregar módulo</p><pre class="text-xs text-red-500 mt-2 whitespace-pre-wrap">${esc(e.message)}</pre></div></div>`);}
     if(window.innerWidth<768)this.closeSidebar();
     try{history.replaceState({},'',`?m=${module}`);}catch{}
   },
@@ -1340,8 +1445,10 @@ const App={
 
   async updateFavoritesList(){
     const el=document.getElementById('favorites-list');if(!el)return;
+    const u=S.user;
     try{
       const{data:projects}=await DB.get('projects');
+      if(S.user!==u)return;   // trocou de usuário enquanto buscava
       const favs=projects.filter(p=>Favs.has(p.id)&&p.status==='ativo');
       el.innerHTML=favs.length===0
         ?'<p class="text-xs text-brand-200/50 px-3 py-1.5 italic">Nenhum favorito</p>'
@@ -1350,8 +1457,10 @@ const App={
   },
 
   async updateBadges(){
+    const u=S.user;
     try{
       const[{data:notes},{data:pend}]=await Promise.all([DB.get('notes_fiscal'),DB.get('internal_pendencies')]);
+      if(S.user!==u)return;
       const nfCt=notes.filter(n=>n.status==='pendente'||n.status==='aprovada').length;
       const pCt=pend.filter(p=>p.status==='aberta'||p.status==='em_analise').length;
       const set=(id,ct)=>{const el=document.getElementById(id);if(!el)return;el.textContent=ct;el.classList.toggle('hidden',ct===0);};
@@ -1458,8 +1567,9 @@ const App={
     console.log('[ARF] Inicializando v1.2.4…');
     this.initPWA();
     this.initPeriod();
-    const session=await Auth.checkSession();
-    if(session?.user)await Auth._onLoginSuccess(session.user);   // restaura sessão após F5
+    S.user=null;
+    try{await Auth.restore();}
+    catch(e){console.error('[ARF] abertura:',e);Screen.show('error');}
   },
 
   async boot(){
@@ -1469,10 +1579,12 @@ const App={
     document.querySelectorAll('[data-perm]').forEach(el=>el.classList.toggle('hidden',!RBAC.can(el.dataset.perm)));
     const params=new URLSearchParams(location.search);
     const m=params.get('m');const wantsNew=params.get('action')==='new';
-    await this.updateFavoritesList();
-    await this.updateBadges();
+    // nada do usuário anterior pode sobrar no menu
+    const fav=document.getElementById('favorites-list');if(fav)fav.innerHTML='';
+    ['badge-nf','badge-pend','badge-conf','notif-badge'].forEach(id=>document.getElementById(id)?.classList.add('hidden'));this._counts=null;
     const target=this.MODULE_MAP[m]&&(!this.MODULE_MAP[m].perm||RBAC.can(this.MODULE_MAP[m].perm))?m:'dashboard';
     await this.navigate(target);
+    this.updateFavoritesList();this.updateBadges();   // não são necessários na primeira tela
     if(wantsNew&&RBAC.can('canCreateNote'))ModNotasFiscais.openNew();
   }
 };

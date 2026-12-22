@@ -97,8 +97,8 @@ const DEFAULT_ROLES = (() => {
   };
   RBAC.load = async function (real) {
     let list = null;
-    try { list = await Roles.list(real === undefined ? !S.demoMode : real); this._missing = false; }
-    catch (e) { console.warn('[ARF] papéis do banco indisponíveis, usando padrão:', e?.message || e); this._missing = missingTable(e); }
+    try { list = await Roles.list(real === undefined ? !S.demoMode : real); this._missing = false; this._error = null; }
+    catch (e) { this._error = e; console.warn('[ARF] papéis do banco indisponíveis, usando padrão:', e?.message || e); this._missing = missingTable(e); }
     this._apply(mergeDefaults(list));
   };
   RBAC.can = function (p) {
@@ -107,13 +107,10 @@ const DEFAULT_ROLES = (() => {
   };
   RBAC._apply(DEFAULT_ROLES);
 
-  // O login só aceita papéis conhecidos (ROLE_LABELS): carrega os papéis do banco antes.
-  const _login = Auth._onLoginSuccess.bind(Auth);
-  Auth._onLoginSuccess = async function (authUser) {
-    try { await RBAC.load(true); } catch (e) { console.warn('[ARF] papéis:', e); }
-    try { await Custom.load(true); } catch (e) { console.warn('[ARF] personalização:', e); }
-    return _login(authUser);
-  };
+  // O login só aceita papéis conhecidos (ROLE_LABELS): os papéis do banco chegam junto com o perfil.
+  // Se a conexão falhar aqui não dá para saber o papel certo: melhor avisar do que abrir o painel errado.
+  Auth.preload.push(async () => { await RBAC.load(true); if (isConnError(RBAC._error)) throw RBAC._error; });
+  Auth.preload.push(() => { const p = Custom._first || Custom.load(true); Custom._first = null; return p; });
 
   // ═══════════ PAPÉIS E PERMISSÕES ═══════════
   const ModPapeis = {
@@ -301,8 +298,7 @@ const DEFAULT_ROLES = (() => {
   };
   const _boot = App.boot.bind(App);
   App.boot = async function () {
-    await RBAC.load();
-    await Custom.load();
+    if (S.demoMode) { await RBAC.load(); await Custom.load(); }   // no modo real já vieram com o login (Auth.preload)
     // papel do usuário pode ter vindo do banco depois do login (ex.: papel personalizado)
     await _boot();
     App.refreshNav();
@@ -315,7 +311,8 @@ const DEFAULT_ROLES = (() => {
   Custom.cfg = Custom._read();
   const early = () => { try { Custom.applyBrand(); } catch { } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', early); else early();
-  Custom.load(true).then(early).catch(() => { });
+  Custom._first = Custom.load(true);   // reaproveitada pela abertura quando já há sessão
+  Custom._first.then(early).catch(() => { });
 
   window.ARF_COMPAT = { version: '1.7.2' };
 })();
