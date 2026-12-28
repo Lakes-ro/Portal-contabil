@@ -262,6 +262,7 @@ const DEFAULT_ROLES = (() => {
           <div class="space-y-2">${items.map(it => `<div class="flex items-center gap-3"><span class="w-6 text-center">${esc(it.icon)}</span>
             <input class="brand-input cu-nav" data-m="${esc(it.m)}" ${dis} maxlength="40" value="${esc(nav[it.m]?.label || '')}" placeholder="${esc(it.orig)}" />
             <label class="flex items-center gap-1 text-xs text-slate-500 whitespace-nowrap"><input type="checkbox" class="cu-hide" data-m="${esc(it.m)}" ${dis} ${LOCKED.includes(it.m) ? 'disabled' : ''} ${nav[it.m]?.hidden ? 'checked' : ''}/> ocultar</label></div>`).join('')}</div></div>
+        ${StoreFields.canEdit() ? `<div class="bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between gap-3 flex-wrap"><div><h3 class="font-bold text-slate-700 text-sm mb-1">🏬 Cadastro de loja</h3><p class="text-xs text-slate-400">Escolha os campos que aparecem, os obrigatórios e o nome de cada um.</p></div><button onclick="StoreFields.open(null)" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">⚙️ Campos</button></div>` : ''}
         ${this._isAdmin() ? `<div class="flex gap-3 flex-wrap"><button onclick="ModPersonalizar.save()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Salvar</button><button onclick="ModPersonalizar.reset()" class="brand-btn border border-red-300 text-red-600 hover:bg-red-50">Restaurar padrão</button></div>` : '<p class="text-xs text-slate-400">Somente leitura.</p>'}
         </div></div>`);
     },
@@ -274,13 +275,14 @@ const DEFAULT_ROLES = (() => {
       const color = g('cu-color');
       const cfg = { name: g('cu-name'), short: g('cu-short'), sub: g('cu-sub'), logo: g('cu-logo'), color: color.toLowerCase() === '#0f2d4e' ? '' : color, hideDemo: !!document.getElementById('cu-hidedemo')?.checked, nav };
       Object.keys(cfg).forEach(k => { if (cfg[k] === '') delete cfg[k]; });
+      if (Custom.cfg?.storeFields) cfg.storeFields = Custom.cfg.storeFields;   // campos do cadastro de loja são salvos em StoreFields (app.js)
       try { await Custom.save(cfg); } catch (e) { UI.toast(missingTable(e) ? SQL_HINT : e.message, 'error', 7000); return; }
       Custom.applyNav(); UI.toast('✅ Personalização salva', 'success'); await this.render();
     },
     reset() {
       if (!this._isAdmin()) { UI.toast('Sem permissão', 'error'); return; }
       UI.confirm('Voltar nome, logo, cor e menus ao padrão?', async () => {
-        try { await Custom.save({}); } catch (e) { UI.toast(e.message, 'error'); return; }
+        try { await Custom.save(Custom.cfg?.storeFields ? { storeFields: Custom.cfg.storeFields } : {}); } catch (e) { UI.toast(e.message, 'error'); return; }
         location.reload();
       });
     },

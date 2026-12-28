@@ -1,6 +1,16 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-22 · app **1.10.2** · cache do SW `arf-v1.10.2` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-28 · app **1.11.0** · cache do SW `arf-v1.11.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## 2-AA. Rodada 1.11.0 (2026-12-28) — campos do cadastro de loja personalizáveis
+**Pedido (Gama):** deixar o cadastro de loja personalizável; a maioria dos campos ficou desnecessária.
+- **`StoreFields`** (`app.js`): mostrar ou ocultar, tornar obrigatório e renomear cada campo. Abre em ⚙️ Campos (tela Lojas, janela Nova/Editar Loja e Personalização). Só admin/desenvolvedor.
+- **Gravação:** `Custom.cfg.storeFields` (`app_settings`, chave `ui`). Sem SQL novo. `ModPersonalizar.save/reset` preservam essa chave.
+- **Padrão:** visíveis Nome (sempre), CNPJ, Gasto (só ao editar), Status e Observações. Ocultos: Código, Tipo, Orçamento, Início e Término.
+- **Oculto não apaga:** ao editar, o campo oculto não vai no update. Loja nova grava Tipo `Livre`, Status `ativo` e Orçamento 0. Orçamento deixou de ser obrigatório.
+- **Telas que seguem a configuração:** cartões e detalhe de Lojas, Balancete, busca e Mapa das Lojas.
+- **Gasto editável** (Gama, 2026-12-28: "Não consigo mudar o quanto foi gasto"): no modo real o campo vinha bloqueado (`disabled`) de propósito. Agora aceita valor manual ao editar a loja; só é gravado se foi alterado, e o app avisa se o banco devolver outro valor. **A verificar:** se há trigger no banco que recalcula `projects.spent` ao pagar nota, o valor manual pode ser trocado.
+- **Não testado:** gravação no banco real.
 
 
 ## Rodada 1.10.3 (2026-12-28) — Mapa das Lojas animado
