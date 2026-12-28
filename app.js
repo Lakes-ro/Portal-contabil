@@ -746,6 +746,7 @@ const ModProjetos={
     },{danger:true});
   },
   async openDetail(id){
+    if(!Areas.can('projetos')){UI.toast('Seu cargo não tem acesso às lojas.','warning');return;}
     const{data:p}=await DB.getById('projects',id);if(!p)return;
     const{data:banks}=await DB.get('bank_accounts');const{data:notes}=await DB.get('notes_fiscal');
     const pb=banks.filter(b=>b.project_id===id);const pn=notes.filter(n=>n.project_id===id).map(n=>DB.computeNote(n));
@@ -757,10 +758,10 @@ const ModProjetos={
       ${info.length?`<div class="grid grid-cols-2 sm:grid-cols-3 gap-3">${info.map(([l,x])=>`<div><p class="brand-label">${esc(l)}</p><p class="text-sm font-semibold text-slate-700">${esc(x)}</p></div>`).join('')}</div>`:''}
       ${on('cnpj')&&p.cnpj?`<div class="flex items-center gap-2 text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"><span class="text-slate-500">${esc(StoreFields.label('cnpj'))}</span><span class="font-mono font-semibold text-slate-700">${esc(Fmt.cnpj(p.cnpj))}</span><button onclick="CnpjTool.copy('${esc(p.cnpj)}',true)" class="ml-auto text-xs px-2 py-1 rounded border border-slate-300 hover:bg-white">📋 Copiar</button></div>`:''}
       ${bud?`<div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct>90?'bg-red-500':pct>70?'bg-amber-500':'bg-emerald-500'}" style="width:${pct}%"></div></div>`:''}
-      <div><p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Contas Bancárias (${pb.length})</p>${pb.length===0?`<p class="text-sm text-slate-400 italic">Sem contas.</p>`:pb.map(b=>`<div class="flex items-center gap-3 px-3 py-2.5 bg-slate-50 rounded-lg mb-2 border border-slate-200"><span class="text-lg">🏛️</span><div class="flex-1 min-w-0"><p class="text-sm font-semibold">${esc(b.bank_name)} — Ag. ${esc(b.agency)} · C/C ${esc(b.account_number)}</p><p class="text-xs text-slate-400 font-mono">Pix: ${esc(b.pix_key)}</p></div></div>`).join('')}</div>
-      <div><p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Notas Fiscais (${pn.length})</p>${pn.length===0?`<p class="text-sm text-slate-400 italic">Nenhuma.</p>`:`<table class="brand-table"><thead><tr><th>Emitente</th><th class="text-right">Líquido</th><th>Status</th></tr></thead><tbody>${pn.slice(0,6).map(n=>`<tr><td class="text-sm">${esc(n.emitter_name)}</td><td class="text-right font-mono text-emerald-700">${Fmt.money(n.net_amount)}</td><td>${UI.badge(n.status)}</td></tr>`).join('')}</tbody></table>`}</div>
+      ${!Areas.can('contas-bancarias')?'':`<div><p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Contas Bancárias (${pb.length})</p>${pb.length===0?`<p class="text-sm text-slate-400 italic">Sem contas.</p>`:pb.map(b=>`<div class="flex items-center gap-3 px-3 py-2.5 bg-slate-50 rounded-lg mb-2 border border-slate-200"><span class="text-lg">🏛️</span><div class="flex-1 min-w-0"><p class="text-sm font-semibold">${esc(b.bank_name)} — Ag. ${esc(b.agency)} · C/C ${esc(b.account_number)}</p><p class="text-xs text-slate-400 font-mono">Pix: ${esc(b.pix_key)}</p></div></div>`).join('')}</div>`}
+      ${!Areas.notas()?'':`<div><p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Notas Fiscais (${pn.length})</p>${pn.length===0?`<p class="text-sm text-slate-400 italic">Nenhuma.</p>`:`<table class="brand-table"><thead><tr><th>Emitente</th><th class="text-right">Líquido</th><th>Status</th></tr></thead><tbody>${pn.slice(0,6).map(n=>`<tr><td class="text-sm">${esc(n.emitter_name)}</td><td class="text-right font-mono text-emerald-700">${Fmt.money(n.net_amount)}</td><td>${UI.badge(n.status)}</td></tr>`).join('')}</tbody></table>`}</div>`}
       ${on('notes')&&p.notes?`<div class="bg-slate-50 rounded-lg p-3 border"><p class="text-xs font-semibold text-slate-500 mb-1">${esc(StoreFields.label('notes'))}</p><p class="text-sm text-slate-600">${esc(p.notes)}</p></div>`:''}
-    </div>`,footer:`${RBAC.can('canDelete')?`<button onclick="ModProjetos.remove('${esc(id)}')" class="brand-btn border border-red-300 text-red-600 hover:bg-red-50">🗑️ Excluir</button>`:''}${RBAC.can('canManageStores')?`<button onclick="ModProjetos.openEdit('${id}')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">✏️ Editar</button>`:''}${RBAC.can('canManageBanks')?`<button onclick="ModContasBancarias.openNew('${id}');UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 mr-auto">+ Conta Bancária</button>`:''}<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Fechar</button>${RBAC.can('canCreateNote')?`<button onclick="ModNotasFiscais.openNew('${id}');UI.closeModal()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">+ Nova NF</button>`:''}`});
+    </div>`,footer:`${RBAC.can('canDelete')?`<button onclick="ModProjetos.remove('${esc(id)}')" class="brand-btn border border-red-300 text-red-600 hover:bg-red-50">🗑️ Excluir</button>`:''}${RBAC.can('canManageStores')?`<button onclick="ModProjetos.openEdit('${id}')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">✏️ Editar</button>`:''}${RBAC.can('canManageBanks')?`<button onclick="ModContasBancarias.openNew('${id}');UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 mr-auto">+ Conta Bancária</button>`:''}<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Fechar</button>${RBAC.can('canCreateNote')&&Areas.notas()?`<button onclick="ModNotasFiscais.openNew('${id}');UI.closeModal()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">+ Nova NF</button>`:''}`});
   }
 };
 
@@ -1549,8 +1550,8 @@ const App={
     try{
       const[{data:notes},{data:pend}]=await Promise.all([DB.get('notes_fiscal'),DB.get('internal_pendencies')]);
       if(S.user!==u)return;
-      const nfCt=notes.filter(n=>n.status==='pendente'||n.status==='aprovada').length;
-      const pCt=pend.filter(p=>p.status==='aberta'||p.status==='em_analise').length;
+      const nfCt=!Areas.notas()?0:notes.filter(n=>n.status==='pendente'||n.status==='aprovada').length;
+      const pCt=!Areas.can('pendencias')?0:pend.filter(p=>p.status==='aberta'||p.status==='em_analise').length;
       const set=(id,ct)=>{const el=document.getElementById(id);if(!el)return;el.textContent=ct;el.classList.toggle('hidden',ct===0);};
       set('badge-nf',nfCt);set('badge-pend',pCt);
       const nb=document.getElementById('notif-badge');if(nb)nb.classList.toggle('hidden',nfCt+pCt===0);
@@ -1561,7 +1562,7 @@ const App={
   showNotifications(){
     const c=this._counts||{nfCt:0,pCt:0};
     const row=(ico,txt,n,mod)=>`<button onclick="UI.closeModal();App.navigate('${mod}')" class="flex items-center gap-3 w-full text-left px-4 py-3 rounded-lg hover:bg-slate-50 border border-slate-200"><span class="text-xl">${ico}</span><span class="flex-1 text-sm text-slate-700">${txt}</span><span class="text-xs font-bold px-2 py-0.5 rounded-full ${n?'bg-amber-100 text-amber-800':'bg-slate-100 text-slate-400'}">${n}</span></button>`;
-    UI.openModal({title:'🔔 Notificações',size:'max-w-sm',body:`<div class="space-y-2">${row('🧾','Notas fiscais aguardando ação',c.nfCt,'notas-fiscais')}${row('💬','Pendências abertas / em análise',c.pCt,'pendencias')}</div>`,footer:`<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Fechar</button>`});
+    UI.openModal({title:'🔔 Notificações',size:'max-w-sm',body:`<div class="space-y-2">${Areas.can('notas-fiscais')?row('🧾','Notas fiscais aguardando ação',c.nfCt,'notas-fiscais'):''}${Areas.can('pendencias')?row('💬','Pendências abertas / em análise',c.pCt,'pendencias'):''}</div>`,footer:`<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Fechar</button>`});
   },
 
   // Busca global com debounce (notas, projetos, pendências)
@@ -1576,9 +1577,9 @@ const App={
         const[{data:nf},{data:pj},{data:pd}]=await Promise.all([DB.get('notes_fiscal'),DB.get('projects'),DB.get('internal_pendencies')]);
         const btn=(ico,label,sub,js)=>`<button onclick="${js};App.clearSearch()" class="block w-full text-left px-3 py-2 hover:bg-slate-50 rounded"><span class="text-sm text-slate-700">${ico} ${esc(label)}</span>${sub?`<span class="block text-xs text-slate-400">${esc(sub)}</span>`:''}</button>`;
         const rows=[
-          ...nf.filter(n=>`${n.emitter_name||''} ${n.fiscal_note_number||''} ${n.service_description||''} ${n.emitter_cnpj||''}`.toLowerCase().includes(q)).slice(0,5).map(n=>btn('🧾',n.emitter_name,n.fiscal_note_number||'',`ModNotasFiscais.openDetail('${esc(n.id)}')`)),
-          ...pj.filter(p=>`${p.name||''} ${p.code||''}`.toLowerCase().includes(q)).slice(0,5).map(p=>btn('📁',p.name,StoreFields.on('code')?p.code||'':'',`ModProjetos.openDetail('${esc(p.id)}')`)),
-          ...pd.filter(p=>(p.subject||'').toLowerCase().includes(q)).slice(0,5).map(p=>btn('💬',p.subject,'Pendência',`ModPendencias.openThread('${esc(p.id)}')`)),
+          ...nf.filter(n=>Areas.notas()&&`${n.emitter_name||''} ${n.fiscal_note_number||''} ${n.service_description||''} ${n.emitter_cnpj||''}`.toLowerCase().includes(q)).slice(0,5).map(n=>btn('🧾',n.emitter_name,n.fiscal_note_number||'',`ModNotasFiscais.openDetail('${esc(n.id)}')`)),
+          ...pj.filter(p=>Areas.can('projetos')&&`${p.name||''} ${p.code||''}`.toLowerCase().includes(q)).slice(0,5).map(p=>btn('📁',p.name,StoreFields.on('code')?p.code||'':'',`ModProjetos.openDetail('${esc(p.id)}')`)),
+          ...pd.filter(p=>Areas.can('pendencias')&&(p.subject||'').toLowerCase().includes(q)).slice(0,5).map(p=>btn('💬',p.subject,'Pendência',`ModPendencias.openThread('${esc(p.id)}')`)),
         ];
         box.innerHTML=rows.join('')||'<p class="text-xs text-slate-400 px-3 py-3">Nada encontrado</p>';
         box.classList.remove('hidden');

@@ -1,6 +1,16 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-28 · app **1.12.2** · cache do SW `arf-v1.12.2` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-28 · app **1.13.0** · cache do SW `arf-v1.13.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## Rodada 1.13.0 (2026-12-28) — áreas separadas e telas por cargo
+**Pedido (Gama):** a parte contábil das lojas estava misturada com a de notas; separar os setores, ou pelo menos a visualização. Gerente e subgerente veem somente as lojas marcadas no cadastro do usuário.
+- **`areas.js`** (novo, carregado por último): grupos `notas` (Notas, Conferência, Pix, Contas, Setores) e `lojas` (Lojas, Mapa, Balancete, Rel. de Lojas, Imobilizado, 3D, Tabelas RPA). Início e Pendências ficam fora dos grupos. `Areas.can(tela)` = permissão do papel **e** tela marcada para o cargo. **Tela nova no menu: incluir em `GROUPS`.**
+- **Quadro "Telas por cargo"** em Papéis e Permissões. Grava em `Custom.cfg.screens` (`app_settings`, chave `ui`), sem SQL: `roles_guard` recusa chaves de permissão desconhecidas. `ModPersonalizar.save/reset` preservam a chave.
+- **Padrão:** compras e caixa só a área de notas; DP só a contábil; tesouraria e contabilidade as duas; gerente e subgerente só Lojas (as marcadas) e Pendências.
+- **Também respeitam a área:** Início, busca, sino, selos do menu e detalhe da loja (notas e contas bancárias só para quem tem a área de notas).
+- **Cargo novo `subgerente`** (igual ao gerente): **`supabase/arf-1.13-subgerente.sql`** (idempotente). Sem ele, criar usuário com esse cargo dá "Papel inválido"; o resto funciona.
+- **Limite:** o quadro organiza a visualização. A proteção dos dados continua nas permissões e no RLS.
+- **Testes:** Playwright no demo com 10 cargos e SQL em pglite. **Não testado:** banco real.
 
 ## Rodada 1.12.1 (2026-12-28) — janela não fecha ao selecionar texto
 **Pedido (Gama):** ao selecionar o texto de um campo e soltar o mouse fora, a janela fechava e a edição se perdia.

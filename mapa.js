@@ -298,7 +298,7 @@
     const h = document.querySelector('#main-content h1');
     const bar = h?.parentElement?.parentElement;
     if (bar && !bar.querySelector('[data-mapa-btn]')) {
-      bar.insertAdjacentHTML('beforeend', `<button data-mapa-btn onclick="App.navigate('mapa-lojas')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">🗺️ Ver no mapa</button>`);
+      if (Areas.can('mapa-lojas')) bar.insertAdjacentHTML('beforeend', `<button data-mapa-btn onclick="App.navigate('mapa-lojas')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">🗺️ Ver no mapa</button>`);
     }
   };
 

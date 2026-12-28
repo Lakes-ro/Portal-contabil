@@ -276,13 +276,14 @@ const DEFAULT_ROLES = (() => {
       const cfg = { name: g('cu-name'), short: g('cu-short'), sub: g('cu-sub'), logo: g('cu-logo'), color: color.toLowerCase() === '#0f2d4e' ? '' : color, hideDemo: !!document.getElementById('cu-hidedemo')?.checked, nav };
       Object.keys(cfg).forEach(k => { if (cfg[k] === '') delete cfg[k]; });
       if (Custom.cfg?.storeFields) cfg.storeFields = Custom.cfg.storeFields;   // campos do cadastro de loja são salvos em StoreFields (app.js)
+      if (Custom.cfg?.screens) cfg.screens = Custom.cfg.screens;               // telas por cargo são salvas em Areas (areas.js)
       try { await Custom.save(cfg); } catch (e) { UI.toast(missingTable(e) ? SQL_HINT : e.message, 'error', 7000); return; }
       Custom.applyNav(); UI.toast('✅ Personalização salva', 'success'); await this.render();
     },
     reset() {
       if (!this._isAdmin()) { UI.toast('Sem permissão', 'error'); return; }
       UI.confirm('Voltar nome, logo, cor e menus ao padrão?', async () => {
-        try { await Custom.save(Custom.cfg?.storeFields ? { storeFields: Custom.cfg.storeFields } : {}); } catch (e) { UI.toast(e.message, 'error'); return; }
+        try { const keep = {}; ['storeFields', 'screens'].forEach(k => { if (Custom.cfg?.[k]) keep[k] = Custom.cfg[k]; }); await Custom.save(keep); } catch (e) { UI.toast(e.message, 'error'); return; }
         location.reload();
       });
     },

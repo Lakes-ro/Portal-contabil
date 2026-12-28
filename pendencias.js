@@ -1,6 +1,6 @@
 'use strict';
 // ================================================================
-// ARF - pendencias.js  |  v1.12.2  (carregar DEPOIS de app.js e extras.js)
+// ARF - pendencias.js  |  v1.13.0  (carregar DEPOIS de app.js e extras.js)
 // Pendências completas: valor, conta/subconta, departamento, área, previsão de encerramento,
 // imagens e arquivos (câmera, Ctrl+V, arrastar) com zoom, filtros por mês, acumuladas,
 // relatório para imprimir/PDF, nomes de contas/departamentos, anotações do mês e
@@ -11,7 +11,7 @@
 // SQL necessário (modo real): supabase/arf-1.10-pendencias.sql e supabase/arf-1.10.1-pend-lojas.sql
 // ================================================================
 (function () {
-  const VERSION = '1.12.2';
+  const VERSION = '1.13.0';
   const SQL_FILE = 'supabase/arf-1.10-pendencias.sql';
   const AREAS = ['Ativo', 'Passivo', 'DRE', 'Fiscal', 'Societário'];
   const OPEN = ['aberta', 'em_analise'];
@@ -102,9 +102,10 @@
 
   // ═══════════ GERENTES E LOJAS ═══════════
   // Tabela profile_stores (usuário × loja), preenchida no cadastro do usuário.
-  const GER = 'gerente', PRIVS = ['admin', 'desenvolvedor', 'demo'], ACC = ['contador', 'controller', 'gerente_contabilidade'];
+  const GER = 'gerente', isGer = r => r === GER || r === 'subgerente', PRIVS = ['admin', 'desenvolvedor', 'demo'], ACC = ['contador', 'controller', 'gerente_contabilidade'];
   const cont = () => ({ ...(DEFAULT_ROLES.find(x => x.key === 'contador')?.permissions || {}) });
   [[GER, 'Gerente de Loja', 'Vê só a sua loja. Abre pendência para a contabilidade e resolve as que recebe.', { canSendPend: true }],
+    ['subgerente', 'Subgerente de Loja', 'Vê só a sua loja. Acompanha, comenta e resolve as pendências dela.', { canSendPend: true }],
     ['controller', 'Controller', 'Contabilidade: mesmas permissões do contador.', cont()],
     ['gerente_contabilidade', 'Gerente da Contabilidade', 'Contabilidade: mesmas permissões do contador.', cont()]].forEach(([key, label, description, permissions]) => {
     const role = { id: 'role-' + key, key, label, description, is_system: true, permissions };
@@ -119,8 +120,8 @@
       return this.links;
     },
     of(uid) { return this.links.filter(l => l.profile_id === uid).map(l => l.store_id); },
-    managers(storeId, profiles) { return profiles.filter(u => u.role === GER && u.is_active !== false && this.links.some(l => l.profile_id === u.id && l.store_id === storeId)); },
-    label(u) { return this.canLink(u.role) ? this.of(u.id).map(id => this.names?.[id]).filter(Boolean).join(', ') || (u.role === GER ? 'sem loja' : '') : ''; },
+    managers(storeId, profiles) { return profiles.filter(u => isGer(u.role) && u.is_active !== false && this.links.some(l => l.profile_id === u.id && l.store_id === storeId)); },
+    label(u) { return this.canLink(u.role) ? this.of(u.id).map(id => this.names?.[id]).filter(Boolean).join(', ') || (isGer(u.role) ? 'sem loja' : '') : ''; },
     canLink: role => !PRIVS.includes(role) && !ACC.includes(role),
     async loadNames() { const [{ data }] = await Promise.all([DB.get('projects'), this.load()]); this.names = Object.fromEntries(data.map(p => [p.id, p.name])); return data; },
     // Coloca as lojas logo abaixo do papel, para papéis que podem ser de loja
@@ -131,13 +132,13 @@
         <p id="us-help" class="text-xs text-slate-500 mb-2"></p>${this.missing ? '<p class="text-xs text-amber-700">Execute supabase/arf-1.10.1-pend-lojas.sql no Supabase.</p>' : ''}
         <div class="grid grid-cols-2 gap-2">${stores.filter(x => x.status === 'ativo' || mine.includes(x.id)).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')).map(x => `<label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" value="${esc(x.id)}" ${mine.includes(x.id) ? 'checked' : ''} /> ${esc(x.name)}</label>`).join('')}</div></fieldset>`);
       const upd = () => {
-        $('us-box').classList.toggle('hidden', !this.canLink(sel.value)); $('us-req').textContent = sel.value === GER ? '*' : '(opcional)';
-        $('us-help').textContent = sel.value === GER ? 'Ele só vê a loja marcada.' : 'Se marcar, a pessoa só vê esta loja. Sem marcar, vê o que o papel dela permite.';
+        $('us-box').classList.toggle('hidden', !this.canLink(sel.value)); $('us-req').textContent = isGer(sel.value) ? '*' : '(opcional)';
+        $('us-help').textContent = isGer(sel.value) ? 'Vê somente as lojas marcadas aqui (uma ou várias).' : 'Se marcar, a pessoa só vê as lojas marcadas. Sem marcar, vê o que o papel dela permite.';
       }; sel.addEventListener('change', upd); upd();
     },
     read(role) { return this.canLink(role) ? [...document.querySelectorAll('#us-box input:checked')].map(i => i.value) : []; },
     // Devolve o aviso a mostrar, ou '' se está tudo certo
-    check(role) { return !this.canLink(role) ? '' : !$('us-box') ? 'Aguarde carregar as lojas' : role !== GER || this.read(role).length ? '' : 'Marque a loja do gerente'; },
+    check(role) { return !this.canLink(role) ? '' : !$('us-box') ? 'Aguarde carregar as lojas' : !isGer(role) || this.read(role).length ? '' : 'Marque a loja do gerente ou subgerente'; },
     async save(uid, ids) {
       await this.load(); if (this.missing) { if (ids.length) throw new Error('Execute supabase/arf-1.10.1-pend-lojas.sql no Supabase.'); return; }
       const old = this.links.filter(l => l.profile_id === uid);
@@ -150,10 +151,10 @@
   window.UserStores = UserStores;
   const isAcc = () => ACC.includes(S.user?.role);
   const myStores = () => UserStores.of(S.user?.id);
-  const scoped = () => !!S.user && UserStores.canLink(S.user.role) && (S.user.role === GER || myStores().length > 0);
+  const scoped = () => !!S.user && UserStores.canLink(S.user.role) && (isGer(S.user.role) || myStores().length > 0);
   const targetOf = p => p.target || (p.project_id ? 'loja' : 'pessoal');
   // Espelha a função pend_visible do banco
-  const canSee = p => isPriv() || (scoped() ? myStores().includes(p.project_id) && (S.user.role === GER || p.sender_id === S.user.id)
+  const canSee = p => isPriv() || (scoped() ? myStores().includes(p.project_id) && (isGer(S.user.role) || p.sender_id === S.user.id)
     : (isAcc() && targetOf(p) !== 'pessoal') || p.sender_id === S.user.id || p.recipient_id === S.user.id);
 
   // No modo real o RLS filtra. No demo, os mesmos limites são aplicados aqui, para todas as telas.
@@ -175,13 +176,22 @@
   if (App.MODULE_MAP['mapa-lojas']) { const m = App.MODULE_MAP['mapa-lojas'], f = m.mod; m.mod = async () => { if (scoped()) { UI.toast('O mapa mostra todas as lojas e não está disponível para o seu usuário.', 'warning'); return App.navigate('dashboard'); } return f(); }; }
 
   // Demo: dois gerentes de lojas diferentes, para experimentar no seletor de perfil
+  function addSub(d) {
+    d.profiles.push({ id: 'usr-010', full_name: 'Bruna Lopes', email: 'usr-010@demo.local', role: 'subgerente', department: 'Loja', is_active: true });
+    d.profile_stores.push({ id: 'ps-2', profile_id: 'usr-010', store_id: 'prj-002' });
+  }
   function seedDemo() {
-    const d = DB._data(); if (!S.demoMode || !d || d.profile_stores) return;
+    const d = DB._data(); if (!S.demoMode || !d) return;
+    if (d.profile_stores) {   // demo aberto antes da 1.13.0: só falta a subgerente
+      if (d.profiles.some(p => p.id === 'usr-010')) return;
+      addSub(d); DB._save(d); return;
+    }
     d.profile_stores = [];
     [['usr-008', 'Renata Dias', 'prj-002'], ['usr-009', 'Tiago Rocha', 'prj-004']].forEach(([id, full_name, store_id], i) => {
       if (!d.profiles.some(p => p.id === id)) d.profiles.push({ id, full_name, email: id + '@demo.local', role: GER, department: 'Loja', is_active: true });
       d.profile_stores.push({ id: 'ps-' + i, profile_id: id, store_id });
     });
+    addSub(d);
     DB._save(d);
   }
   const _boot = App.boot.bind(App);
