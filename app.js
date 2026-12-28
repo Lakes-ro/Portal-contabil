@@ -582,6 +582,7 @@ const StoreFields={
     {key:'code',label:'Código',on:false},
     {key:'type',label:'Tipo',on:false,choice:true},
     {key:'budget',label:'Orçamento (R$)',on:false},
+    {key:'spent',label:'Gasto (R$)',on:true,editOnly:true},
     {key:'status',label:'Status',on:true,choice:true},
     {key:'start_date',label:'Início',on:false},
     {key:'end_date',label:'Término',on:false},
@@ -592,6 +593,7 @@ const StoreFields={
   on(k){const f=this._def(k);return!!f.lock||(this._cfg(k).on??f.on);},
   required(k){const f=this._def(k);return!!f.lock||(!f.choice&&this.on(k)&&!!this._cfg(k).req);},
   label(k){return this._cfg(k).label||this._def(k).label;},
+  short(k){return this.label(k).replace(/\s*\(R\$\)$/,'');},   // sem a unidade, para cartões e detalhe
   canEdit(){return RBAC.can('canManageUsers')&&!!window.ModPersonalizar?._isAdmin();},
   // back: id da loja em edição, '' ou undefined = Nova Loja, null = só fechar
   open(back=''){
@@ -645,7 +647,7 @@ const ModProjetos={
     return`<div class="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow cursor-pointer" onclick="ModProjetos.openDetail('${p.id}')">
       <div class="flex items-start justify-between mb-3"><div class="flex-1 min-w-0 pr-2"><div class="flex items-center gap-1.5 mb-1.5 flex-wrap">${on('type')&&p.type?`<span class="text-xs px-2 py-0.5 rounded-full font-semibold ${p.type==='Livre'?'bg-blue-100 text-blue-700':'bg-purple-100 text-purple-700'}">${esc(p.type)}</span>`:''}${on('status')&&p.status?`<span class="text-xs px-2 py-0.5 rounded-full font-semibold ${sc[p.status]}">${p.status}</span>`:''}</div><h3 class="font-bold text-slate-800 text-sm leading-snug">${esc(p.name)}</h3>${on('code')&&p.code?`<p class="text-xs text-slate-400 mt-0.5">${esc(p.code)}</p>`:''}</div>
       <button class="text-xl flex-shrink-0 ${Favs.has(p.id)?'text-amber-400':'text-slate-200 hover:text-amber-400'} transition-colors" onclick="event.stopPropagation();ModProjetos.toggleFav('${p.id}')">★</button></div>
-      ${on('budget')&&p.budget>0?`<div class="space-y-1.5 mb-4"><div class="flex justify-between text-xs text-slate-500"><span>${esc(StoreFields.label('budget').replace(' (R$)',''))}</span><span class="font-semibold text-slate-700">${Fmt.money(p.budget)}</span></div><div class="h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct>90?'bg-red-500':pct>70?'bg-amber-500':'bg-emerald-500'}" style="width:${pct}%"></div></div><div class="flex justify-between text-xs"><span class="text-slate-500">Gasto: <b class="text-slate-700">${Fmt.money(p.spent)}</b></span><span class="${pct>90?'text-red-600':'text-slate-400'}">${Fmt.pct(pct)}</span></div></div>`:`<p class="text-xs text-slate-500 mb-4">Gasto: <b class="text-slate-700">${Fmt.money(p.spent)}</b></p>`}
+      ${on('budget')&&on('spent')&&p.budget>0?`<div class="space-y-1.5 mb-4"><div class="flex justify-between text-xs text-slate-500"><span>${esc(StoreFields.short('budget'))}</span><span class="font-semibold text-slate-700">${Fmt.money(p.budget)}</span></div><div class="h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct>90?'bg-red-500':pct>70?'bg-amber-500':'bg-emerald-500'}" style="width:${pct}%"></div></div><div class="flex justify-between text-xs"><span class="text-slate-500">${esc(StoreFields.short('spent'))}: <b class="text-slate-700">${Fmt.money(p.spent)}</b></span><span class="${pct>90?'text-red-600':'text-slate-400'}">${Fmt.pct(pct)}</span></div></div>`:['budget','spent'].filter(k=>on(k)&&(k==='spent'||p.budget>0)).map(k=>`<p class="text-xs text-slate-500 mb-4">${esc(StoreFields.short(k))}: <b class="text-slate-700">${Fmt.money(p[k])}</b></p>`).join('')}
       <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs text-slate-500"><span>🏛️ ${bc}</span><span>🧾 ${nc}</span>${on('start_date')?`<span>${p.start_date?Fmt.date(p.start_date):'–'}</span>`:''}</div></div>`;
   },
   async toggleFav(id){const on=Favs.toggle(id);App.updateFavoritesList();await this.render();UI.toast(on?'⭐ Favorito adicionado':'Favorito removido',on?'success':'info');},
@@ -657,6 +659,7 @@ const ModProjetos={
       code:()=>`<input id="prj-code" class="brand-input" placeholder="LJ-001" value="${v('code')}" />`,
       type:()=>`<select id="prj-type" class="brand-input">${opts([['Livre','Livre'],['Restrito','Restrito']],p?.type||'Livre')}</select>`,
       budget:()=>`<input id="prj-budget" type="number" class="brand-input" min="0" step="0.01" value="${p?.budget>0?esc(p.budget):''}" />`,
+      spent:()=>`<input id="prj-spent" type="number" class="brand-input" min="0" step="0.01" value="${esc(p?.spent||0)}" data-old="${esc(p?.spent||0)}" />`,
       status:()=>`<select id="prj-status" class="brand-input">${opts([['ativo','Ativo'],['suspenso','Suspenso'],['encerrado','Encerrado']],p?.status||'ativo')}</select>`,
       start_date:()=>`<input id="prj-start_date" type="date" class="brand-input" value="${v('start_date')}" />`,
       end_date:()=>`<input id="prj-end_date" type="date" class="brand-input" value="${v('end_date')}" />`,
@@ -665,7 +668,7 @@ const ModProjetos={
     const wide=['cnpj','notes'];
     return`<div class="space-y-4">
       <div><label class="brand-label" for="prj-name">${esc(StoreFields.label('name'))} *</label><input id="prj-name" class="brand-input" placeholder="Ex: Loja Shopping Norte" value="${v('name')}" /></div>
-      <div class="grid grid-cols-2 gap-4">${StoreFields.LIST.filter(f=>input[f.key]&&StoreFields.on(f.key)).map(f=>`<div class="${wide.includes(f.key)?'col-span-2':''}"><label class="brand-label" for="prj-${f.key}">${esc(StoreFields.label(f.key))}${StoreFields.required(f.key)?' *':''}</label>${input[f.key]()}</div>`).join('')}</div>
+      <div class="grid grid-cols-2 gap-4">${StoreFields.LIST.filter(f=>input[f.key]&&StoreFields.on(f.key)&&(p||!f.editOnly)).map(f=>`<div class="${wide.includes(f.key)?'col-span-2':''}"><label class="brand-label" for="prj-${f.key}">${esc(StoreFields.label(f.key))}${StoreFields.required(f.key)?' *':''}</label>${input[f.key]()}</div>`).join('')}</div>
     </div>`;
   },
   _formFooter(save,back){
@@ -680,9 +683,12 @@ const ModProjetos={
       const k=f.key;if(k==='name'||!document.getElementById('prj-'+k))continue;
       let x=g(k);
       if(k==='cnpj'){x=CnpjTool.digits(x);if(x&&!CnpjTool.valid(x))return bad('CNPJ inválido (verifique os dígitos)');}
-      if(k==='budget'&&x!==''){x=parseFloat(x);if(isNaN(x)||x<0)return bad(`Valor inválido: ${StoreFields.label(k)}`);}
-      if(StoreFields.required(k)&&!x)return bad(`Preencha: ${StoreFields.label(k)}`);
-      row[k]=k==='budget'?(x||0):(x||null);
+      const num=k==='budget'||k==='spent';
+      if(num&&x!==''){x=parseFloat(x);if(isNaN(x)||x<0)return bad(`Valor inválido: ${StoreFields.label(k)}`);}
+      if(StoreFields.required(k)&&(k==='spent'?x==='':!x))return bad(`Preencha: ${StoreFields.label(k)}`);
+      // Gasto só é gravado se foi alterado aqui: o banco também o atualiza pelas notas pagas
+      if(k==='spent'&&round2(x||0)===round2(document.getElementById('prj-spent').dataset.old))continue;
+      row[k]=num?(x||0):(x||null);
     }
     if(row.start_date&&row.end_date&&row.end_date<row.start_date)return bad(`${StoreFields.label('end_date')} não pode ser antes de ${StoreFields.label('start_date')}`);
     return row;
@@ -706,8 +712,11 @@ const ModProjetos={
   },
   async saveEdit(id){
     const row=this._readForm();if(!row)return;
-    await DB.update('projects',id,row);
-    UI.closeModal();UI.toast('✅ Loja atualizada','success');App.updateFavoritesList();
+    const{data:saved}=await DB.update('projects',id,row);
+    UI.closeModal();
+    if('spent'in row&&round2(saved?.spent)!==round2(row.spent))UI.toast(`Loja salva, mas o banco manteve ${StoreFields.short('spent')} em ${Fmt.money(saved?.spent)}`,'warning',8000);
+    else UI.toast('✅ Loja atualizada','success');
+    App.updateFavoritesList();
     if(S.module==='projetos'||S.module==='relatorio-projetos')await this.render();
   },
   async remove(id){
@@ -734,11 +743,11 @@ const ModProjetos={
     const{data:p}=await DB.getById('projects',id);if(!p)return;
     const{data:banks}=await DB.get('bank_accounts');const{data:notes}=await DB.get('notes_fiscal');
     const pb=banks.filter(b=>b.project_id===id);const pn=notes.filter(n=>n.project_id===id).map(n=>DB.computeNote(n));
-    const on=k=>StoreFields.on(k),bud=on('budget')&&p.budget>0;
+    const on=k=>StoreFields.on(k),bud=on('budget')&&on('spent')&&p.budget>0;
     const info=['code','type','status','start_date','end_date'].filter(k=>on(k)&&p[k]).map(k=>[StoreFields.label(k),k.endsWith('_date')?Fmt.date(p[k]):p[k]]);
     const pct=p.budget>0?Math.min(100,round2((p.spent/p.budget)*100)):0;
     UI.openModal({title:p.name,size:'max-w-2xl',body:`<div class="space-y-5">
-      ${bud?`<div class="grid grid-cols-3 gap-3"><div class="bg-blue-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">${esc(StoreFields.label('budget').replace(' (R$)',''))}</p><p class="font-bold text-brand-800">${Fmt.money(p.budget)}</p></div><div class="bg-amber-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Gasto</p><p class="font-bold text-amber-700">${Fmt.money(p.spent)}</p></div><div class="bg-emerald-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Saldo</p><p class="font-bold text-emerald-700">${Fmt.money(p.budget-p.spent)}</p></div></div>`:`<div class="bg-amber-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Gasto</p><p class="font-bold text-amber-700">${Fmt.money(p.spent)}</p></div>`}
+      ${bud?`<div class="grid grid-cols-3 gap-3"><div class="bg-blue-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">${esc(StoreFields.short('budget'))}</p><p class="font-bold text-brand-800">${Fmt.money(p.budget)}</p></div><div class="bg-amber-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">${esc(StoreFields.short('spent'))}</p><p class="font-bold text-amber-700">${Fmt.money(p.spent)}</p></div><div class="bg-emerald-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Saldo</p><p class="font-bold text-emerald-700">${Fmt.money(p.budget-p.spent)}</p></div></div>`:['budget','spent'].filter(k=>on(k)&&(k==='spent'||p.budget>0)).map(k=>`<div class="bg-amber-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">${esc(StoreFields.short(k))}</p><p class="font-bold text-amber-700">${Fmt.money(p[k])}</p></div>`).join('')}
       ${info.length?`<div class="grid grid-cols-2 sm:grid-cols-3 gap-3">${info.map(([l,x])=>`<div><p class="brand-label">${esc(l)}</p><p class="text-sm font-semibold text-slate-700">${esc(x)}</p></div>`).join('')}</div>`:''}
       ${on('cnpj')&&p.cnpj?`<div class="flex items-center gap-2 text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"><span class="text-slate-500">${esc(StoreFields.label('cnpj'))}</span><span class="font-mono font-semibold text-slate-700">${esc(Fmt.cnpj(p.cnpj))}</span><button onclick="CnpjTool.copy('${esc(p.cnpj)}',true)" class="ml-auto text-xs px-2 py-1 rounded border border-slate-300 hover:bg-white">📋 Copiar</button></div>`:''}
       ${bud?`<div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct>90?'bg-red-500':pct>70?'bg-amber-500':'bg-emerald-500'}" style="width:${pct}%"></div></div>`:''}

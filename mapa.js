@@ -271,7 +271,7 @@
         const nc = this._notes.filter(n => n.project_id === p.id).length;
         return `<button onclick="ModProjetos.openDetail('${esc(p.id)}')" style="--d:${220 + i * 70}ms" class="mp-row mp-in w-full text-left flex items-center gap-3 px-3 py-2 rounded-lg border border-slate-200">
           <span class="flex-1 min-w-0"><span class="block text-sm font-semibold text-slate-800 truncate">${esc(p.name)}</span><span class="block text-xs text-slate-400">${esc(['code', 'status'].filter(k => StoreFields.on(k) && p[k]).map(k => p[k]).join(' · '))}</span></span>
-          <span class="text-right text-xs text-slate-500"><span class="block">🧾 ${nc}</span><span class="block font-semibold text-slate-700">${Fmt.money(p.spent || 0)}</span></span></button>`;
+          <span class="text-right text-xs text-slate-500"><span class="block">🧾 ${nc}</span>${StoreFields.on('spent') ? `<span class="block font-semibold text-slate-700">${Fmt.money(p.spent || 0)}</span>` : ''}</span></button>`;
       }).join('');
       const aviso = lista.length !== c.lojas ? `<p class="text-xs text-amber-700 mt-3">O mapa conta ${c.lojas} loja${c.lojas > 1 ? 's' : ''} aqui, e o sistema tem ${lista.length} cadastrada${lista.length === 1 ? '' : 's'} com "${esc(c.nome)}" no nome.</p>` : '';
       const unid = c.unidades.map((u, i) => `<div style="--d:${60 + i * 70}ms" class="mp-row mp-in px-3 py-2 rounded-lg bg-red-50 border border-red-100"><p class="text-sm font-semibold text-slate-800">📍 ${esc(u.nome)}</p><p class="text-xs text-slate-500">${esc(u.end)}</p></div>`).join('');

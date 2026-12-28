@@ -6,10 +6,10 @@ Atualizado em 2026-12-28 · app **1.11.0** · cache do SW `arf-v1.11.0` · SQL �
 **Pedido (Gama):** deixar o cadastro de loja personalizável; a maioria dos campos ficou desnecessária.
 - **`StoreFields`** (`app.js`): mostrar ou ocultar, tornar obrigatório e renomear cada campo. Abre em ⚙️ Campos (tela Lojas, janela Nova/Editar Loja e Personalização). Só admin/desenvolvedor.
 - **Gravação:** `Custom.cfg.storeFields` (`app_settings`, chave `ui`). Sem SQL novo. `ModPersonalizar.save/reset` preservam essa chave.
-- **Padrão:** visíveis Nome (sempre), CNPJ, Status e Observações. Ocultos: Código, Tipo, Orçamento, Início e Término.
+- **Padrão:** visíveis Nome (sempre), CNPJ, Gasto (só ao editar), Status e Observações. Ocultos: Código, Tipo, Orçamento, Início e Término.
 - **Oculto não apaga:** ao editar, o campo oculto não vai no update. Loja nova grava Tipo `Livre`, Status `ativo` e Orçamento 0. Orçamento deixou de ser obrigatório.
 - **Telas que seguem a configuração:** cartões e detalhe de Lojas, Balancete, busca e Mapa das Lojas.
-- **Removido:** campo "Gasto" da edição (é calculado pelas notas pagas; só era editável no demo).
+- **Gasto editável** (Gama, 2026-12-28: "Não consigo mudar o quanto foi gasto"): no modo real o campo vinha bloqueado (`disabled`) de propósito. Agora aceita valor manual ao editar a loja; só é gravado se foi alterado, e o app avisa se o banco devolver outro valor. **A verificar:** se há trigger no banco que recalcula `projects.spent` ao pagar nota, o valor manual pode ser trocado.
 - **Não testado:** gravação no banco real.
 
 
