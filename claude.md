@@ -12,6 +12,12 @@ Atualizado em 2026-12-28 · app **1.13.0** · cache do SW `arf-v1.13.0` · SQL �
 - **Limite:** o quadro organiza a visualização. A proteção dos dados continua nas permissões e no RLS.
 - **Testes:** Playwright no demo com 10 cargos e SQL em pglite. **Não testado:** banco real.
 
+## Rodada 1.12.3 (2026-12-28) — criar categoria ao lançar nota
+**Pedido (Gama):** o usuário de compras poder criar categorias para lançar.
+- **Categoria = setor** (`sectors`). O campo "Setor / categoria da compra" tem a opção "➕ Criar nova categoria"; ela é gravada junto com a nota (`X.sectorFields`, `X.sectorErr`, `X.resolveSector`, em `extras.js`). Também em "Alterar origem".
+- **Quem cria:** todo papel com "Lançar notas fiscais". Editar, desativar e excluir continuam só com "Gerir setores". Nome repetido reaproveita a categoria existente.
+- **SQL `supabase/arf-1.12.3-categorias.sql`:** troca só a política `sectors_insert`. Sem ele, quem não gere setores recebe um aviso ao criar.
+
 ## Rodada 1.12.1 (2026-12-28) — janela não fecha ao selecionar texto
 **Pedido (Gama):** ao selecionar o texto de um campo e soltar o mouse fora, a janela fechava e a edição se perdia.
 - **Causa:** o navegador gera um `click` no fundo quando o botão é apertado dentro da janela e solto fora.
