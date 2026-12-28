@@ -572,71 +572,141 @@ const ModDashboard={
   }
 };
 
+// ═══════════ CAMPOS DO CADASTRO DE LOJA ═══════════
+// Quais campos aparecem, quais são obrigatórios e com que nome. Fica em Custom.cfg.storeFields (app_settings, chave "ui"): vale para todos.
+// Ocultar um campo só o tira das telas: o que já foi gravado continua no banco e volta ao reativar.
+const StoreFields={
+  LIST:[
+    {key:'name',label:'Nome',on:true,req:true,lock:true},
+    {key:'cnpj',label:'CNPJ da loja',on:true},
+    {key:'code',label:'Código',on:false},
+    {key:'type',label:'Tipo',on:false,choice:true},
+    {key:'budget',label:'Orçamento (R$)',on:false},
+    {key:'status',label:'Status',on:true,choice:true},
+    {key:'start_date',label:'Início',on:false},
+    {key:'end_date',label:'Término',on:false},
+    {key:'notes',label:'Observações',on:true},
+  ],
+  _def(k){return this.LIST.find(f=>f.key===k);},
+  _cfg(k){return window.Custom?.cfg?.storeFields?.[k]||{};},
+  on(k){const f=this._def(k);return!!f.lock||(this._cfg(k).on??f.on);},
+  required(k){const f=this._def(k);return!!f.lock||(!f.choice&&this.on(k)&&!!this._cfg(k).req);},
+  label(k){return this._cfg(k).label||this._def(k).label;},
+  canEdit(){return RBAC.can('canManageUsers')&&!!window.ModPersonalizar?._isAdmin();},
+  // back: id da loja em edição, '' ou undefined = Nova Loja, null = só fechar
+  open(back=''){
+    if(!this.canEdit()){UI.toast('Sem permissão','error');return;}
+    this._back=back;
+    // guarda o que já foi digitado na loja, para devolver ao voltar
+    this._draft=back===null?null:Object.fromEntries([...document.querySelectorAll('#modal-body [id^="prj-"]')].map(el=>[el.id,el.value]));
+    UI.openModal({title:'⚙️ Campos do cadastro de loja',size:'max-w-lg',body:`<p class="text-sm text-slate-500 mb-4">Marque o que deve aparecer. Vale para todos os usuários. Ocultar um campo não apaga o que já foi preenchido.</p>
+      <div class="space-y-2">${this.LIST.map(f=>`<div class="sf-row flex items-center gap-3 flex-wrap border border-slate-200 rounded-lg px-3 py-2" data-k="${f.key}">
+        <input type="checkbox" class="sf-on w-4 h-4" aria-label="Mostrar ${esc(f.label)}" ${this.on(f.key)?'checked':''} ${f.lock?'disabled':''} onchange="StoreFields._sync(this)" />
+        <input class="sf-label brand-input flex-1" style="min-width:9rem" maxlength="40" aria-label="Nome do campo ${esc(f.label)}" value="${esc(this._cfg(f.key).label||'')}" placeholder="${esc(f.label)}" />
+        ${f.choice?'<span class="text-xs text-slate-400" style="width:6.5rem">lista</span>':`<label class="flex items-center gap-1 text-xs text-slate-500" style="width:6.5rem"><input type="checkbox" class="sf-req" ${this.required(f.key)?'checked':''} ${f.lock||!this.on(f.key)?'disabled':''} /> obrigatório</label>`}</div>`).join('')}</div>`,
+      footer:`<button onclick="StoreFields.back()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Voltar</button><button onclick="StoreFields.save()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Salvar</button>`});
+  },
+  _sync(el){const q=el.closest('.sf-row').querySelector('.sf-req');if(q){q.disabled=!el.checked;if(!el.checked)q.checked=false;}},
+  async back(){
+    if(this._back===null)return UI.closeModal();
+    const d=this._draft||{};
+    await(this._back?ModProjetos.openEdit(this._back):ModProjetos.openNew());
+    Object.entries(d).forEach(([id,v])=>{const el=document.getElementById(id);if(el)el.value=v;});
+  },
+  async save(){
+    if(!this.canEdit()){UI.toast('Sem permissão','error');return;}
+    const storeFields={};
+    document.querySelectorAll('.sf-row').forEach(el=>{
+      const f=this._def(el.dataset.k),label=el.querySelector('.sf-label').value.trim(),c={};
+      if(!f.lock){c.on=el.querySelector('.sf-on').checked;if(el.querySelector('.sf-req')?.checked)c.req=true;}
+      if(label&&label!==f.label)c.label=label;
+      storeFields[f.key]=c;
+    });
+    // relê antes de gravar, para não desfazer nome, logo e menus salvos em outro aparelho
+    try{await Custom.load();await Custom.save({...Custom.cfg,storeFields});}catch(e){UI.toast(e.message,'error',7000);return;}
+    UI.toast('✅ Campos atualizados','success');
+    if(S.module==='projetos'||S.module==='relatorio-projetos')await ModProjetos.render();
+    await this.back();
+  },
+};
+
 // ═══════════ MODULE: PROJETOS ═══════════
 const ModProjetos={
   async render(){
     const{data:projects}=await DB.get('projects');const{data:notes}=await DB.get('notes_fiscal');const{data:banks}=await DB.get('bank_accounts');
-    UI.render(`<div class="p-6 fade-in"><div class="flex items-center justify-between mb-5 flex-wrap gap-3"><div><h1 class="text-xl font-bold text-slate-800">Lojas</h1><p class="text-sm text-slate-500 mt-0.5">${projects.length} loja(s)</p></div>${RBAC.can('canManageStores')?`<button onclick="ModProjetos.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm">+ Nova Loja</button>`:''}</div>
+    UI.render(`<div class="p-6 fade-in"><div class="flex items-center justify-between mb-5 flex-wrap gap-3"><div><h1 class="text-xl font-bold text-slate-800">Lojas</h1><p class="text-sm text-slate-500 mt-0.5">${projects.length} loja(s)</p></div><div class="flex gap-2 flex-wrap ml-auto">${StoreFields.canEdit()?`<button onclick="StoreFields.open(null)" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">⚙️ Campos</button>`:''}${RBAC.can('canManageStores')?`<button onclick="ModProjetos.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm">+ Nova Loja</button>`:''}</div></div>
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">${projects.map(p=>this.cardHtml(p,notes,banks)).join('')}</div></div>`);
   },
   cardHtml(p,allN,allB){
+    const on=k=>StoreFields.on(k);
     const pct=p.budget>0?Math.min(100,round2((p.spent/p.budget)*100)):0;
     const bc=allB.filter(b=>b.project_id===p.id).length;const nc=allN.filter(n=>n.project_id===p.id).length;
     const sc={ativo:'bg-emerald-100 text-emerald-700',encerrado:'bg-slate-100 text-slate-500',suspenso:'bg-amber-100 text-amber-700'};
     return`<div class="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow cursor-pointer" onclick="ModProjetos.openDetail('${p.id}')">
-      <div class="flex items-start justify-between mb-3"><div class="flex-1 min-w-0 pr-2"><div class="flex items-center gap-1.5 mb-1.5 flex-wrap"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${p.type==='Livre'?'bg-blue-100 text-blue-700':'bg-purple-100 text-purple-700'}">${esc(p.type)}</span><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${sc[p.status]}">${p.status}</span></div><h3 class="font-bold text-slate-800 text-sm leading-snug">${esc(p.name)}</h3>${p.code?`<p class="text-xs text-slate-400 mt-0.5">${esc(p.code)}</p>`:''}</div>
+      <div class="flex items-start justify-between mb-3"><div class="flex-1 min-w-0 pr-2"><div class="flex items-center gap-1.5 mb-1.5 flex-wrap">${on('type')&&p.type?`<span class="text-xs px-2 py-0.5 rounded-full font-semibold ${p.type==='Livre'?'bg-blue-100 text-blue-700':'bg-purple-100 text-purple-700'}">${esc(p.type)}</span>`:''}${on('status')&&p.status?`<span class="text-xs px-2 py-0.5 rounded-full font-semibold ${sc[p.status]}">${p.status}</span>`:''}</div><h3 class="font-bold text-slate-800 text-sm leading-snug">${esc(p.name)}</h3>${on('code')&&p.code?`<p class="text-xs text-slate-400 mt-0.5">${esc(p.code)}</p>`:''}</div>
       <button class="text-xl flex-shrink-0 ${Favs.has(p.id)?'text-amber-400':'text-slate-200 hover:text-amber-400'} transition-colors" onclick="event.stopPropagation();ModProjetos.toggleFav('${p.id}')">★</button></div>
-      <div class="space-y-1.5 mb-4"><div class="flex justify-between text-xs text-slate-500"><span>Orçamento</span><span class="font-semibold text-slate-700">${Fmt.money(p.budget)}</span></div><div class="h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct>90?'bg-red-500':pct>70?'bg-amber-500':'bg-emerald-500'}" style="width:${pct}%"></div></div><div class="flex justify-between text-xs"><span class="text-slate-500">Gasto: <b class="text-slate-700">${Fmt.money(p.spent)}</b></span><span class="${pct>90?'text-red-600':'text-slate-400'}">${Fmt.pct(pct)}</span></div></div>
-      <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs text-slate-500"><span>🏛️ ${bc}</span><span>🧾 ${nc}</span><span>${p.start_date?Fmt.date(p.start_date):'–'}</span></div></div>`;
+      ${on('budget')&&p.budget>0?`<div class="space-y-1.5 mb-4"><div class="flex justify-between text-xs text-slate-500"><span>${esc(StoreFields.label('budget').replace(' (R$)',''))}</span><span class="font-semibold text-slate-700">${Fmt.money(p.budget)}</span></div><div class="h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct>90?'bg-red-500':pct>70?'bg-amber-500':'bg-emerald-500'}" style="width:${pct}%"></div></div><div class="flex justify-between text-xs"><span class="text-slate-500">Gasto: <b class="text-slate-700">${Fmt.money(p.spent)}</b></span><span class="${pct>90?'text-red-600':'text-slate-400'}">${Fmt.pct(pct)}</span></div></div>`:`<p class="text-xs text-slate-500 mb-4">Gasto: <b class="text-slate-700">${Fmt.money(p.spent)}</b></p>`}
+      <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs text-slate-500"><span>🏛️ ${bc}</span><span>🧾 ${nc}</span>${on('start_date')?`<span>${p.start_date?Fmt.date(p.start_date):'–'}</span>`:''}</div></div>`;
   },
   async toggleFav(id){const on=Favs.toggle(id);App.updateFavoritesList();await this.render();UI.toast(on?'⭐ Favorito adicionado':'Favorito removido',on?'success':'info');},
+  // Campos do formulário (Nova e Editar), conforme a configuração de StoreFields
+  _formHtml(p){
+    const v=k=>esc(p?.[k]??''),opts=(l,cur)=>l.map(([k,t])=>`<option value="${k}" ${k===cur?'selected':''}>${t}</option>`).join('');
+    const input={
+      cnpj:()=>`<input id="prj-cnpj" inputmode="numeric" maxlength="18" class="brand-input font-mono" placeholder="00.000.000/0000-00" value="${p?.cnpj?esc(Fmt.cnpj(p.cnpj)):''}" oninput="CnpjTool.maskInput(this)" />`,
+      code:()=>`<input id="prj-code" class="brand-input" placeholder="LJ-001" value="${v('code')}" />`,
+      type:()=>`<select id="prj-type" class="brand-input">${opts([['Livre','Livre'],['Restrito','Restrito']],p?.type||'Livre')}</select>`,
+      budget:()=>`<input id="prj-budget" type="number" class="brand-input" min="0" step="0.01" value="${p?.budget>0?esc(p.budget):''}" />`,
+      status:()=>`<select id="prj-status" class="brand-input">${opts([['ativo','Ativo'],['suspenso','Suspenso'],['encerrado','Encerrado']],p?.status||'ativo')}</select>`,
+      start_date:()=>`<input id="prj-start_date" type="date" class="brand-input" value="${v('start_date')}" />`,
+      end_date:()=>`<input id="prj-end_date" type="date" class="brand-input" value="${v('end_date')}" />`,
+      notes:()=>`<textarea id="prj-notes" class="brand-input h-20 resize-none">${v('notes')}</textarea>`,
+    };
+    const wide=['cnpj','notes'];
+    return`<div class="space-y-4">
+      <div><label class="brand-label" for="prj-name">${esc(StoreFields.label('name'))} *</label><input id="prj-name" class="brand-input" placeholder="Ex: Loja Shopping Norte" value="${v('name')}" /></div>
+      <div class="grid grid-cols-2 gap-4">${StoreFields.LIST.filter(f=>input[f.key]&&StoreFields.on(f.key)).map(f=>`<div class="${wide.includes(f.key)?'col-span-2':''}"><label class="brand-label" for="prj-${f.key}">${esc(StoreFields.label(f.key))}${StoreFields.required(f.key)?' *':''}</label>${input[f.key]()}</div>`).join('')}</div>
+    </div>`;
+  },
+  _formFooter(save,back){
+    return`${StoreFields.canEdit()?`<button onclick="StoreFields.open(${back})" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 mr-auto">⚙️ Campos</button>`:''}<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="${save}" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Salvar</button>`;
+  },
+  // Lê e valida só os campos visíveis. Campo oculto não entra no resultado, então o valor já gravado fica como está.
+  _readForm(){
+    const g=k=>document.getElementById('prj-'+k)?.value.trim()||'';
+    const bad=m=>{UI.toast(m,'warning');return null;};
+    const row={name:g('name')};if(!row.name)return bad(`Preencha: ${StoreFields.label('name')}`);
+    for(const f of StoreFields.LIST){
+      const k=f.key;if(k==='name'||!document.getElementById('prj-'+k))continue;
+      let x=g(k);
+      if(k==='cnpj'){x=CnpjTool.digits(x);if(x&&!CnpjTool.valid(x))return bad('CNPJ inválido (verifique os dígitos)');}
+      if(k==='budget'&&x!==''){x=parseFloat(x);if(isNaN(x)||x<0)return bad(`Valor inválido: ${StoreFields.label(k)}`);}
+      if(StoreFields.required(k)&&!x)return bad(`Preencha: ${StoreFields.label(k)}`);
+      row[k]=k==='budget'?(x||0):(x||null);
+    }
+    if(row.start_date&&row.end_date&&row.end_date<row.start_date)return bad(`${StoreFields.label('end_date')} não pode ser antes de ${StoreFields.label('start_date')}`);
+    return row;
+  },
   async openNew(){
-    UI.openModal({title:'+ Nova Loja',size:'max-w-lg',body:`<div class="space-y-4">
-      <div><label class="brand-label">Nome *</label><input id="prj-name" class="brand-input" placeholder="Ex: Loja Shopping Norte" /></div>
-      <div class="grid grid-cols-2 gap-4">
-        <div class="col-span-2"><label class="brand-label">CNPJ da loja</label><input id="prj-cnpj" inputmode="numeric" maxlength="18" class="brand-input font-mono" placeholder="00.000.000/0000-00" oninput="CnpjTool.maskInput(this)" /></div>
-        <div><label class="brand-label">Código</label><input id="prj-code" class="brand-input" placeholder="LJ-001" /></div>
-        <div><label class="brand-label">Tipo *</label><select id="prj-type" class="brand-input"><option value="Livre">Livre</option><option value="Restrito">Restrito</option></select></div>
-        <div><label class="brand-label">Orçamento (R$) *</label><input id="prj-budget" type="number" class="brand-input" min="0" step="0.01" /></div>
-        <div><label class="brand-label">Status</label><select id="prj-status" class="brand-input"><option value="ativo">Ativo</option><option value="suspenso">Suspenso</option><option value="encerrado">Encerrado</option></select></div>
-        <div><label class="brand-label">Início</label><input id="prj-start" type="date" class="brand-input" /></div>
-        <div><label class="brand-label">Término</label><input id="prj-end" type="date" class="brand-input" /></div>
-      </div><div><label class="brand-label">Observações</label><textarea id="prj-notes" class="brand-input h-20 resize-none"></textarea></div>
-    </div>`,footer:`<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="ModProjetos.saveNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Salvar</button>`});
+    if(!RBAC.can('canManageStores')){UI.toast('Sem permissão','error');return;}
+    UI.openModal({title:'+ Nova Loja',size:'max-w-lg',body:this._formHtml(null),footer:this._formFooter('ModProjetos.saveNew()','')});
   },
   async saveNew(){
-    const name=document.getElementById('prj-name')?.value.trim();const budget=parseFloat(document.getElementById('prj-budget')?.value||0);
-    if(!name){UI.toast('Informe o nome','warning');return;}if(!budget||budget<=0){UI.toast('Informe um orçamento válido','warning');return;}
-    const cnpjIn=CnpjTool.digits(document.getElementById('prj-cnpj')?.value);
-    if(cnpjIn&&!CnpjTool.valid(cnpjIn)){UI.toast('CNPJ inválido (verifique os dígitos)','warning');return;}
-    await DB.insert('projects',{name,cnpj:cnpjIn||null,code:document.getElementById('prj-code')?.value.trim(),type:document.getElementById('prj-type')?.value,budget,spent:0,status:document.getElementById('prj-status')?.value,start_date:document.getElementById('prj-start')?.value||null,end_date:document.getElementById('prj-end')?.value||null,notes:document.getElementById('prj-notes')?.value.trim(),is_favorite:false});
+    const row=this._readForm();if(!row)return;
+    // Campos ocultos recebem o valor neutro que o banco espera
+    const full={cnpj:null,code:null,type:'Livre',budget:0,status:'ativo',start_date:null,end_date:null,notes:null,...row,spent:0,is_favorite:false};
+    try{await DB.insert('projects',full);}
+    catch(e){if(e.cause?.code!=='23514'||full.budget)throw e;await DB.insert('projects',{...full,budget:null});}   // banco que não aceita orçamento zero
     UI.closeModal();UI.toast('✅ Loja criada!','success');await this.render();App.updateFavoritesList();
   },
   async openEdit(id){
     if(!RBAC.can('canManageStores')){UI.toast('Sem permissão','error');return;}
     const{data:p}=await DB.getById('projects',id);if(!p)return;
-    const opt=(v,l,cur)=>`<option value="${v}" ${v===cur?'selected':''}>${l}</option>`;
-    UI.openModal({title:`Editar — ${p.name}`,size:'max-w-lg',body:`<div class="space-y-4">
-      <div><label class="brand-label">Nome *</label><input id="pe-name" class="brand-input" value="${esc(p.name)}" /></div>
-      <div class="grid grid-cols-2 gap-4">
-        <div class="col-span-2"><label class="brand-label">CNPJ da loja</label><input id="pe-cnpj" inputmode="numeric" maxlength="18" class="brand-input font-mono" value="${esc(Fmt.cnpj(p.cnpj||'')==='–'?'':Fmt.cnpj(p.cnpj))}" oninput="CnpjTool.maskInput(this)" /></div>
-        <div><label class="brand-label">Código</label><input id="pe-code" class="brand-input" value="${esc(p.code||'')}" /></div>
-        <div><label class="brand-label">Tipo</label><select id="pe-type" class="brand-input">${opt('Livre','Livre',p.type)}${opt('Restrito','Restrito',p.type)}</select></div>
-        <div><label class="brand-label">Orçamento (R$) *</label><input id="pe-budget" type="number" min="0" step="0.01" class="brand-input" value="${esc(p.budget)}" /></div>
-        <div><label class="brand-label">Gasto (R$)</label><input id="pe-spent" type="number" min="0" step="0.01" class="brand-input" value="${esc(p.spent||0)}" ${S.demoMode?'':'disabled title="Calculado automaticamente a partir das NFs pagas"'} /></div>
-        <div><label class="brand-label">Status</label><select id="pe-status" class="brand-input">${opt('ativo','Ativo',p.status)}${opt('suspenso','Suspenso',p.status)}${opt('encerrado','Encerrado',p.status)}</select></div>
-        <div><label class="brand-label">Início</label><input id="pe-start" type="date" class="brand-input" value="${esc(p.start_date||'')}" /></div>
-        <div><label class="brand-label">Término</label><input id="pe-end" type="date" class="brand-input" value="${esc(p.end_date||'')}" /></div>
-      </div><div><label class="brand-label">Observações</label><textarea id="pe-notes" class="brand-input h-20 resize-none">${esc(p.notes||'')}</textarea></div></div>`,
-      footer:`<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="ModProjetos.saveEdit('${esc(id)}')" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Salvar</button>`});
+    UI.openModal({title:`Editar — ${p.name}`,size:'max-w-lg',body:this._formHtml(p),footer:this._formFooter(`ModProjetos.saveEdit('${esc(id)}')`,`'${esc(id)}'`)});
   },
   async saveEdit(id){
-    const g=x=>document.getElementById(x)?.value.trim();const budget=parseFloat(g('pe-budget'));
-    if(!g('pe-name')){UI.toast('Informe o nome','warning');return;}
-    if(isNaN(budget)||budget<=0){UI.toast('Orçamento inválido','warning');return;}
-    const cnpjE=CnpjTool.digits(g('pe-cnpj'));
-    if(cnpjE&&!CnpjTool.valid(cnpjE)){UI.toast('CNPJ inválido (verifique os dígitos)','warning');return;}
-    await DB.update('projects',id,{name:g('pe-name'),cnpj:cnpjE||null,code:g('pe-code')||null,type:g('pe-type'),budget,...(S.demoMode?{spent:parseFloat(g('pe-spent'))||0}:{}),status:g('pe-status'),start_date:g('pe-start')||null,end_date:g('pe-end')||null,notes:g('pe-notes')||null});
+    const row=this._readForm();if(!row)return;
+    await DB.update('projects',id,row);
     UI.closeModal();UI.toast('✅ Loja atualizada','success');App.updateFavoritesList();
     if(S.module==='projetos'||S.module==='relatorio-projetos')await this.render();
   },
@@ -664,14 +734,17 @@ const ModProjetos={
     const{data:p}=await DB.getById('projects',id);if(!p)return;
     const{data:banks}=await DB.get('bank_accounts');const{data:notes}=await DB.get('notes_fiscal');
     const pb=banks.filter(b=>b.project_id===id);const pn=notes.filter(n=>n.project_id===id).map(n=>DB.computeNote(n));
+    const on=k=>StoreFields.on(k),bud=on('budget')&&p.budget>0;
+    const info=['code','type','status','start_date','end_date'].filter(k=>on(k)&&p[k]).map(k=>[StoreFields.label(k),k.endsWith('_date')?Fmt.date(p[k]):p[k]]);
     const pct=p.budget>0?Math.min(100,round2((p.spent/p.budget)*100)):0;
     UI.openModal({title:p.name,size:'max-w-2xl',body:`<div class="space-y-5">
-      <div class="grid grid-cols-3 gap-3"><div class="bg-blue-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Orçamento</p><p class="font-bold text-brand-800">${Fmt.money(p.budget)}</p></div><div class="bg-amber-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Gasto</p><p class="font-bold text-amber-700">${Fmt.money(p.spent)}</p></div><div class="bg-emerald-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Saldo</p><p class="font-bold text-emerald-700">${Fmt.money(p.budget-p.spent)}</p></div></div>
-      ${p.cnpj?`<div class="flex items-center gap-2 text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"><span class="text-slate-500">CNPJ</span><span class="font-mono font-semibold text-slate-700">${esc(Fmt.cnpj(p.cnpj))}</span><button onclick="CnpjTool.copy('${esc(p.cnpj)}',true)" class="ml-auto text-xs px-2 py-1 rounded border border-slate-300 hover:bg-white">📋 Copiar</button></div>`:''}
-      <div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct>90?'bg-red-500':pct>70?'bg-amber-500':'bg-emerald-500'}" style="width:${pct}%"></div></div>
+      ${bud?`<div class="grid grid-cols-3 gap-3"><div class="bg-blue-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">${esc(StoreFields.label('budget').replace(' (R$)',''))}</p><p class="font-bold text-brand-800">${Fmt.money(p.budget)}</p></div><div class="bg-amber-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Gasto</p><p class="font-bold text-amber-700">${Fmt.money(p.spent)}</p></div><div class="bg-emerald-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Saldo</p><p class="font-bold text-emerald-700">${Fmt.money(p.budget-p.spent)}</p></div></div>`:`<div class="bg-amber-50 rounded-xl p-4"><p class="text-xs text-slate-500 mb-1">Gasto</p><p class="font-bold text-amber-700">${Fmt.money(p.spent)}</p></div>`}
+      ${info.length?`<div class="grid grid-cols-2 sm:grid-cols-3 gap-3">${info.map(([l,x])=>`<div><p class="brand-label">${esc(l)}</p><p class="text-sm font-semibold text-slate-700">${esc(x)}</p></div>`).join('')}</div>`:''}
+      ${on('cnpj')&&p.cnpj?`<div class="flex items-center gap-2 text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"><span class="text-slate-500">${esc(StoreFields.label('cnpj'))}</span><span class="font-mono font-semibold text-slate-700">${esc(Fmt.cnpj(p.cnpj))}</span><button onclick="CnpjTool.copy('${esc(p.cnpj)}',true)" class="ml-auto text-xs px-2 py-1 rounded border border-slate-300 hover:bg-white">📋 Copiar</button></div>`:''}
+      ${bud?`<div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct>90?'bg-red-500':pct>70?'bg-amber-500':'bg-emerald-500'}" style="width:${pct}%"></div></div>`:''}
       <div><p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Contas Bancárias (${pb.length})</p>${pb.length===0?`<p class="text-sm text-slate-400 italic">Sem contas.</p>`:pb.map(b=>`<div class="flex items-center gap-3 px-3 py-2.5 bg-slate-50 rounded-lg mb-2 border border-slate-200"><span class="text-lg">🏛️</span><div class="flex-1 min-w-0"><p class="text-sm font-semibold">${esc(b.bank_name)} — Ag. ${esc(b.agency)} · C/C ${esc(b.account_number)}</p><p class="text-xs text-slate-400 font-mono">Pix: ${esc(b.pix_key)}</p></div></div>`).join('')}</div>
       <div><p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Notas Fiscais (${pn.length})</p>${pn.length===0?`<p class="text-sm text-slate-400 italic">Nenhuma.</p>`:`<table class="brand-table"><thead><tr><th>Emitente</th><th class="text-right">Líquido</th><th>Status</th></tr></thead><tbody>${pn.slice(0,6).map(n=>`<tr><td class="text-sm">${esc(n.emitter_name)}</td><td class="text-right font-mono text-emerald-700">${Fmt.money(n.net_amount)}</td><td>${UI.badge(n.status)}</td></tr>`).join('')}</tbody></table>`}</div>
-      ${p.notes?`<div class="bg-slate-50 rounded-lg p-3 border"><p class="text-xs font-semibold text-slate-500 mb-1">Obs.</p><p class="text-sm text-slate-600">${esc(p.notes)}</p></div>`:''}
+      ${on('notes')&&p.notes?`<div class="bg-slate-50 rounded-lg p-3 border"><p class="text-xs font-semibold text-slate-500 mb-1">${esc(StoreFields.label('notes'))}</p><p class="text-sm text-slate-600">${esc(p.notes)}</p></div>`:''}
     </div>`,footer:`${RBAC.can('canDelete')?`<button onclick="ModProjetos.remove('${esc(id)}')" class="brand-btn border border-red-300 text-red-600 hover:bg-red-50">🗑️ Excluir</button>`:''}${RBAC.can('canManageStores')?`<button onclick="ModProjetos.openEdit('${id}')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">✏️ Editar</button>`:''}${RBAC.can('canManageBanks')?`<button onclick="ModContasBancarias.openNew('${id}');UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 mr-auto">+ Conta Bancária</button>`:''}<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Fechar</button>${RBAC.can('canCreateNote')?`<button onclick="ModNotasFiscais.openNew('${id}');UI.closeModal()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">+ Nova NF</button>`:''}`});
   }
 };
@@ -993,9 +1066,9 @@ const ModRelatorio={
     UI.render(`<div class="p-6 fade-in"><div class="flex items-center justify-between mb-5 flex-wrap gap-3"><div><h1 class="text-xl font-bold text-slate-800">Balancete Mensal</h1><p class="text-sm text-slate-500">Período: ${Fmt.period(S.period)}</p></div><button onclick="window.print()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">🖨️ Imprimir</button></div>
     <div class="grid grid-cols-2 gap-4 mb-5">${[['Total das notas',fil.reduce((a,n)=>a+n.gross_amount,0),'text-slate-700'],['Total Pago',fil.filter(n=>n.status==='pago_conciliado').reduce((a,n)=>a+(n.paid_amount||0),0),'text-blue-700']].map(([l,v,c])=>`<div class="bg-white rounded-xl border border-slate-200 p-4"><p class="text-xs text-slate-500 uppercase tracking-wide font-semibold">${l}</p><p class="text-xl font-black ${c} mt-1">${Fmt.money(v)}</p></div>`).join('')}</div>
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden"><div class="px-5 py-3 bg-slate-50 border-b border-slate-200"><h2 class="font-bold text-slate-700 text-sm">Detalhamento por Loja</h2></div>
-    ${byProj.length===0?UI.empty('Nenhum lançamento no período','📋'):`<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>Loja</th><th>Tipo</th><th class="text-center">NFs</th><th class="text-right">Valor</th><th class="text-right">Pago</th></tr></thead><tbody>
-    ${byProj.map(p=>`<tr><td><p class="font-semibold text-slate-800 text-sm">${esc(p.name)}</p><p class="text-xs text-slate-400">${esc(p.code||'–')}</p></td><td><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${p.type==='Livre'?'bg-blue-100 text-blue-700':'bg-purple-100 text-purple-700'}">${esc(p.type)}</span></td><td class="text-center">${p.notes.length}</td><td class="text-right font-mono text-sm font-bold text-slate-800">${Fmt.money(p.bruto)}</td><td class="text-right font-mono text-sm text-blue-700">${Fmt.money(p.pago)}</td></tr>`).join('')}
-    <tr class="bg-slate-50 font-bold border-t-2 border-slate-300"><td colspan="3" class="font-bold text-slate-700 py-3">TOTAL GERAL</td><td class="text-right font-mono text-sm">${Fmt.money(byProj.reduce((a,p)=>a+p.bruto,0))}</td><td class="text-right font-mono text-sm text-blue-700">${Fmt.money(byProj.reduce((a,p)=>a+p.pago,0))}</td></tr>
+    ${byProj.length===0?UI.empty('Nenhum lançamento no período','📋'):`<div class="overflow-x-auto"><table class="brand-table"><thead><tr><th>Loja</th>${StoreFields.on('type')?`<th>${esc(StoreFields.label('type'))}</th>`:''}<th class="text-center">NFs</th><th class="text-right">Valor</th><th class="text-right">Pago</th></tr></thead><tbody>
+    ${byProj.map(p=>`<tr><td><p class="font-semibold text-slate-800 text-sm">${esc(p.name)}</p>${StoreFields.on('code')?`<p class="text-xs text-slate-400">${esc(p.code||'–')}</p>`:''}</td>${StoreFields.on('type')?`<td><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${p.type==='Livre'?'bg-blue-100 text-blue-700':'bg-purple-100 text-purple-700'}">${esc(p.type)}</span></td>`:''}<td class="text-center">${p.notes.length}</td><td class="text-right font-mono text-sm font-bold text-slate-800">${Fmt.money(p.bruto)}</td><td class="text-right font-mono text-sm text-blue-700">${Fmt.money(p.pago)}</td></tr>`).join('')}
+    <tr class="bg-slate-50 font-bold border-t-2 border-slate-300"><td colspan="${StoreFields.on('type')?3:2}" class="font-bold text-slate-700 py-3">TOTAL GERAL</td><td class="text-right font-mono text-sm">${Fmt.money(byProj.reduce((a,p)=>a+p.bruto,0))}</td><td class="text-right font-mono text-sm text-blue-700">${Fmt.money(byProj.reduce((a,p)=>a+p.pago,0))}</td></tr>
     </tbody></table></div>`}</div></div>`);
   }
 };
@@ -1489,7 +1562,7 @@ const App={
         const btn=(ico,label,sub,js)=>`<button onclick="${js};App.clearSearch()" class="block w-full text-left px-3 py-2 hover:bg-slate-50 rounded"><span class="text-sm text-slate-700">${ico} ${esc(label)}</span>${sub?`<span class="block text-xs text-slate-400">${esc(sub)}</span>`:''}</button>`;
         const rows=[
           ...nf.filter(n=>`${n.emitter_name||''} ${n.fiscal_note_number||''} ${n.service_description||''} ${n.emitter_cnpj||''}`.toLowerCase().includes(q)).slice(0,5).map(n=>btn('🧾',n.emitter_name,n.fiscal_note_number||'',`ModNotasFiscais.openDetail('${esc(n.id)}')`)),
-          ...pj.filter(p=>`${p.name||''} ${p.code||''}`.toLowerCase().includes(q)).slice(0,5).map(p=>btn('📁',p.name,p.code||'',`ModProjetos.openDetail('${esc(p.id)}')`)),
+          ...pj.filter(p=>`${p.name||''} ${p.code||''}`.toLowerCase().includes(q)).slice(0,5).map(p=>btn('📁',p.name,StoreFields.on('code')?p.code||'':'',`ModProjetos.openDetail('${esc(p.id)}')`)),
           ...pd.filter(p=>(p.subject||'').toLowerCase().includes(q)).slice(0,5).map(p=>btn('💬',p.subject,'Pendência',`ModPendencias.openThread('${esc(p.id)}')`)),
         ];
         box.innerHTML=rows.join('')||'<p class="text-xs text-slate-400 px-3 py-3">Nada encontrado</p>';
