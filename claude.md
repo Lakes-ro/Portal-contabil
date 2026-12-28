@@ -3,13 +3,13 @@
 Atualizado em 2026-12-28 · app **1.12.0** · cache do SW `arf-v1.12.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
 
 
-## Rodada 1.12.0 (2026-12-28) — relatório de pendências refeito
-**Pedido (Gama):** seguir o relatório do `pendencias-contabeis.html`, inclusive o PDF; o anterior estava feio e os gerentes não entenderiam. Só `pendencias.js` (`PendDoc` monta o documento, `PendRel` é a janela); sem SQL.
-- **Dois modelos.** "Para o gerente" (padrão): linguagem simples, uma folha por loja, dividido por quem precisa agir (`etapa`: loja, contabilidade, resolvida), prazo por extenso, mensagens e imagens, "Como resolver". "Contábil completo": igual ao antigo (cartões, distribuição por área, conta → departamento ou por loja).
-- **Atrasada** (gerente) = previsão vencida; **Acumulada** (contábil) = aberta em mês anterior, como no sistema antigo.
-- **PDF:** `@page margin 0` + tabela com `thead/tfoot` repetindo a margem em cada folha (fundo escuro sem borda branca e sem URL do navegador). Item não quebra entre folhas, a não ser com 2 imagens ou mais. O nome do arquivo vem do `<title>`.
-- **Janela:** prévia ao vivo em iframe com sandbox, seleção por item e por grupo, setas de mês. Pendência sem loja fica fora do modelo do gerente, com aviso.
-- **Testes (Playwright, demo):** PDF claro/escuro, 1 e 3 lojas, 49 itens, 3 imagens, texto longo, HTML malicioso, 390 px, gerente só com a própria loja. **Não testado:** Safari/iPhone e imagens do bucket real.
+## Rodada 1.12.0 (2026-12-28) — relatório de pendências igual ao do sistema antigo
+**Pedido (Gama):** relatório e PDF **iguais** aos do `pendencias-contabeis.html`, nítidos e de preferência escuros. Só `pendencias.js` (`PendDoc` monta o documento, `PendRel` é a janela); sem SQL. Uma versão "Para o gerente", com outro formato, foi feita e descartada: ele quer só o modelo do arquivo.
+- **Documento:** CSS e estrutura copiados do arquivo antigo; não mudar o visual sem ele pedir. Fundo escuro por padrão (claro é opção). Configuração salva em `arf_pend_rel` com `v: 2`; o fundo salvo antes disso é ignorado.
+- **Só o que foi acrescentado:** nome da loja (no cabeçalho, se filtrada; senão em cada item; no lugar do departamento, quando ele está vazio), "itens" em vez de "items", mensagens com autor e data, e grupo com mais de 8 itens pode continuar na folha seguinte.
+- **PDF:** `@page margin 0` + tabela com `thead/tfoot` repetindo a margem em cada folha. O nome do arquivo vem do `<title>`.
+- **Janela:** prévia ao vivo em iframe com sandbox, seleção por item e por grupo, setas de mês.
+- **Testes (Playwright, demo):** mesmos dados no arquivo antigo e aqui, PDFs escuro e claro comparados pixel a pixel (só muda "itens"); 49 itens, várias imagens, HTML malicioso, 390 px, gerente só com a própria loja. **Não testado:** Safari/iPhone e imagens do bucket real.
 
 ## Rodada 1.10.3 (2026-12-28) — Mapa das Lojas animado
 Só `mapa.js` (e versão em `sw.js`/`index.html`). Entrada: contorno do estado se desenha, municípios aparecem, marcadores caem em sequência com quique e pulso contínuo; cartões e painel sobem em sequência. Passar o mouse: marcador sobe/cresce com sombra, município e cartão da cidade acendem juntos (nos dois sentidos), balão escuro com as unidades segue o mouse. Clique (marcador, município ou cartão): zoom animado do viewBox na cidade, marcadores com contra-escala, quadro de detalhe e textos de referência somem, botão "⤢ Ver o estado inteiro". Respeita "reduzir movimento". O SVG não mudou (pinos reestruturados em tempo de execução: pin-inner > pin-pulse + pin-drop > pin-body + pin-label).
