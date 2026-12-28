@@ -1,6 +1,6 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-28 · app **1.11.0** · cache do SW `arf-v1.11.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-28 · app **1.12.0** · cache do SW `arf-v1.12.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
 
 ## 2-AA. Rodada 1.11.0 (2026-12-28) — campos do cadastro de loja personalizáveis
 **Pedido (Gama):** deixar o cadastro de loja personalizável; a maioria dos campos ficou desnecessária.
@@ -12,6 +12,14 @@ Atualizado em 2026-12-28 · app **1.11.0** · cache do SW `arf-v1.11.0` · SQL �
 - **Gasto editável** (Gama, 2026-12-28: "Não consigo mudar o quanto foi gasto"): no modo real o campo vinha bloqueado (`disabled`) de propósito. Agora aceita valor manual ao editar a loja; só é gravado se foi alterado, e o app avisa se o banco devolver outro valor. **A verificar:** se há trigger no banco que recalcula `projects.spent` ao pagar nota, o valor manual pode ser trocado.
 - **Não testado:** gravação no banco real.
 
+
+## Rodada 1.12.0 (2026-12-28) — relatório de pendências igual ao do sistema antigo
+**Pedido (Gama):** relatório e PDF **iguais** aos do `pendencias-contabeis.html`, nítidos e de preferência escuros. Só `pendencias.js` (`PendDoc` monta o documento, `PendRel` é a janela); sem SQL. Uma versão "Para o gerente", com outro formato, foi feita e descartada: ele quer só o modelo do arquivo.
+- **Documento:** CSS e estrutura copiados do arquivo antigo; não mudar o visual sem ele pedir. Fundo escuro por padrão (claro é opção). Configuração salva em `arf_pend_rel` com `v: 2`; o fundo salvo antes disso é ignorado.
+- **Só o que foi acrescentado:** nome da loja (no cabeçalho, se filtrada; senão em cada item; no lugar do departamento, quando ele está vazio), "itens" em vez de "items", mensagens com autor e data, e grupo com mais de 8 itens pode continuar na folha seguinte.
+- **PDF:** `@page margin 0` + tabela com `thead/tfoot` repetindo a margem em cada folha. O nome do arquivo vem do `<title>`.
+- **Janela:** prévia ao vivo em iframe com sandbox, seleção por item e por grupo, setas de mês.
+- **Testes (Playwright, demo):** mesmos dados no arquivo antigo e aqui, PDFs escuro e claro comparados pixel a pixel (só muda "itens"); 49 itens, várias imagens, HTML malicioso, 390 px, gerente só com a própria loja. **Não testado:** Safari/iPhone e imagens do bucket real.
 
 ## Rodada 1.10.3 (2026-12-28) — Mapa das Lojas animado
 Só `mapa.js` (e versão em `sw.js`/`index.html`). Entrada: contorno do estado se desenha, municípios aparecem, marcadores caem em sequência com quique e pulso contínuo; cartões e painel sobem em sequência. Passar o mouse: marcador sobe/cresce com sombra, município e cartão da cidade acendem juntos (nos dois sentidos), balão escuro com as unidades segue o mouse. Clique (marcador, município ou cartão): zoom animado do viewBox na cidade, marcadores com contra-escala, quadro de detalhe e textos de referência somem, botão "⤢ Ver o estado inteiro". Respeita "reduzir movimento". O SVG não mudou (pinos reestruturados em tempo de execução: pin-inner > pin-pulse + pin-drop > pin-body + pin-label).
