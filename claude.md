@@ -12,6 +12,10 @@ Atualizado em 2026-12-28 · app **1.11.0** · cache do SW `arf-v1.11.0` · SQL �
 - **Removido:** campo "Gasto" da edição (é calculado pelas notas pagas; só era editável no demo).
 - **Não testado:** gravação no banco real.
 
+
+## Rodada 1.10.3 (2026-12-28) — Mapa das Lojas animado
+Só `mapa.js` (e versão em `sw.js`/`index.html`). Entrada: contorno do estado se desenha, municípios aparecem, marcadores caem em sequência com quique e pulso contínuo; cartões e painel sobem em sequência. Passar o mouse: marcador sobe/cresce com sombra, município e cartão da cidade acendem juntos (nos dois sentidos), balão escuro com as unidades segue o mouse. Clique (marcador, município ou cartão): zoom animado do viewBox na cidade, marcadores com contra-escala, quadro de detalhe e textos de referência somem, botão "⤢ Ver o estado inteiro". Respeita "reduzir movimento". O SVG não mudou (pinos reestruturados em tempo de execução: pin-inner > pin-pulse + pin-drop > pin-body + pin-label).
+
 ## 2-Y. Rodada 1.10.2 (2026-12-22) — abertura sem piscar o login
 **Pedido (Gama):** quem já está logado nunca pode ver o login ao abrir ou atualizar; falha de conexão não pode pedir senha nem apagar a sessão.
 - **Telas:** `#boot-screen` ("Carregando..." e aviso com "Tentar de novo") está no HTML inicial, com estilo próprio, antes de qualquer script externo. `#login-page` nasce oculto. Quem troca de tela é só `Screen.show('loading'|'error'|'login'|'app')`, em `app.js`.
