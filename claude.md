@@ -1,6 +1,12 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-28 · app **1.12.0** · cache do SW `arf-v1.12.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-28 · app **1.12.1** · cache do SW `arf-v1.12.1` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## Rodada 1.12.1 (2026-12-28) — janela não fecha ao selecionar texto
+**Pedido (Gama):** ao selecionar o texto de um campo e soltar o mouse fora, a janela fechava e a edição se perdia.
+- **Causa:** o navegador gera um `click` no fundo quando o botão é apertado dentro da janela e solto fora.
+- **Correção** (`UI.trackPress` e `UI.closeModalOnBackdrop`, em `app.js`): o fundo só fecha se o clique começou e terminou nele. Vale para toda janela aberta por `UI.openModal`. A busca do topo também não some mais nesse caso.
+- Clique simples no fundo, ✕, Cancelar e Esc continuam fechando.
 
 ## 2-AA. Rodada 1.11.0 (2026-12-28) — campos do cadastro de loja personalizáveis
 **Pedido (Gama):** deixar o cadastro de loja personalizável; a maioria dos campos ficou desnecessária.

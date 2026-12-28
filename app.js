@@ -518,7 +518,13 @@ const UI={
     setTimeout(()=>bx.querySelector('input,select,textarea')?.focus(),80);
   },
   closeModal(){const ov=document.getElementById('modal-overlay');ov.classList.add('hidden');ov.classList.remove('flex');},
-  closeModalOnBackdrop(e){if(e.target===document.getElementById('modal-overlay'))this.closeModal();},
+  // Só fecha se o clique começou E terminou no fundo. Selecionar texto e soltar fora gera um click no fundo e não pode fechar.
+  _press:{down:null,up:null},
+  trackPress(){
+    document.addEventListener('mousedown',e=>{this._press={down:e.target,up:null};},true);
+    document.addEventListener('mouseup',e=>{this._press.up=e.target;},true);
+  },
+  closeModalOnBackdrop(e){const ov=document.getElementById('modal-overlay');if(e.target===ov&&this._press.down===ov&&this._press.up===ov)this.closeModal();},
   confirm(msg,onYes,{danger=false}={}){
     this.openModal({title:'Confirmar ação',size:'max-w-md',body:`<p class="text-slate-700">${esc(msg)}</p>`,
       footer:`<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button id="confirm-yes" class="brand-btn ${danger?'bg-red-600 hover:bg-red-700':'bg-brand-800 hover:bg-brand-700'} text-white">Confirmar</button>`});
@@ -1624,7 +1630,8 @@ const App={
     document.getElementById('install-dismiss')?.addEventListener('click',()=>{document.getElementById('install-banner')?.classList.add('hidden');S.installPrompt=null;});
     navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='SYNC_COMPLETE')UI.toast('🔄 Dados sincronizados','success');});
     // Fechar busca ao clicar fora / Esc fecha modal
-    document.addEventListener('click',e=>{if(!e.target.closest('#global-search')&&!e.target.closest('#search-results'))document.getElementById('search-results')?.classList.add('hidden');});
+    UI.trackPress();
+    document.addEventListener('click',e=>{if(UI._press.down?.closest?.('#global-search,#search-results'))return;if(!e.target.closest('#global-search')&&!e.target.closest('#search-results'))document.getElementById('search-results')?.classList.add('hidden');});
     document.addEventListener('keydown',e=>{if(e.key==='Escape'){UI.closeModal();this.clearSearch();}});
   },
 
