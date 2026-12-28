@@ -1,6 +1,17 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-28 · app **1.12.3** · cache do SW `arf-v1.12.3` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-28 · app **1.14.0** · cache do SW `arf-v1.14.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## Rodada 1.14.0 (2026-12-28) — lançamento curto para compras
+**Pedido (Gama):** quem lança, do setor de compras, só tira a foto, informa o setor e a data de emissão, "e pronto".
+- **Quem vê a tela curta** (`X.shortLaunch`): quem lança mas não confere nem aprova (Compras e Caixa). Os demais seguem com o formulário completo.
+- **Automático:** solicitante = quem lançou; competência = mês da emissão; loja só se o usuário estiver ligado a uma única loja.
+- **Nota incompleta** (`X.incomplete`): sem emitente, valor ou loja. `DB.get/getById` devolvem `incompleta: true` e o nome "Nota a completar". No banco os campos ficam nulos.
+- **Completar** (`NotaFix.open(id, true)`): na Conferência, olhando a foto, com "Salvar e marcar Lançada". Aprovar ou marcar como Lançada abre essa janela se faltar dado. Escolha de Claude, ainda não confirmada pelo Gama.
+- **Devolvida:** quem lançou corrige os mesmos três campos (`fix_quick_note`).
+- **Correção junto:** a foto de um lançamento cancelado ia para a nota seguinte.
+- **SQL `supabase/arf-1.14-nota-rapida.sql`** (idempotente): **aplicar antes de publicar**; sem ele compras não consegue lançar.
+- **Testes:** Playwright no demo (computador e celular) e SQL em pglite com esquema simulado. **Não testado:** banco real.
 
 ## Rodada 1.12.3 (2026-12-28) — criar categoria ao lançar nota
 **Pedido (Gama):** o usuário de compras poder criar categorias para lançar.
