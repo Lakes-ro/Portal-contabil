@@ -1,6 +1,6 @@
 'use strict';
 // ================================================================
-// ARF - pendencias.js  |  v1.10.1  (carregar DEPOIS de app.js e extras.js)
+// ARF - pendencias.js  |  v1.12.0  (carregar DEPOIS de app.js e extras.js)
 // Pendências completas: valor, conta/subconta, departamento, área, previsão de encerramento,
 // imagens e arquivos (câmera, Ctrl+V, arrastar) com zoom, filtros por mês, acumuladas,
 // relatório para imprimir/PDF, nomes de contas/departamentos, anotações do mês e
@@ -11,7 +11,7 @@
 // SQL necessário (modo real): supabase/arf-1.10-pendencias.sql e supabase/arf-1.10.1-pend-lojas.sql
 // ================================================================
 (function () {
-  const VERSION = '1.10.1';
+  const VERSION = '1.12.0';
   const SQL_FILE = 'supabase/arf-1.10-pendencias.sql';
   const AREAS = ['Ativo', 'Passivo', 'DRE', 'Fiscal', 'Societário'];
   const OPEN = ['aberta', 'em_analise'];
@@ -809,85 +809,276 @@
   window.PendBackup = PendBackup;
 
   // ═══════════ RELATÓRIO ═══════════
-  const TEMAS = { azul: '#0369a1', verde: '#047857', laranja: '#b45309', roxo: '#6d28d9', cinza: '#475569' };
-  const REL_ST = { '': ['Ativas no mês', FILTERS.ativas.f], mes: ['Abertas no mês', FILTERS.mes.f], abertas: ['Não encerradas', openIn], acumuladas: ['Acumuladas', FILTERS.acumuladas.f], aberta: ['Só “Aberta”', (p, m) => openIn(p, m) && p.status === 'aberta'], em_analise: ['Só “Em análise”', (p, m) => openIn(p, m) && p.status === 'em_analise'], enc: ['Encerradas no mês', FILTERS.encerradas.f] };
-  const CFG = ['pr-org', 'pr-de', 'pr-sig', 'pr-cargo', 'pr-title', 'pr-obs', 'pr-tema', 'pr-fundo'];
+  // O documento é igual ao do sistema antigo (pendencias-contabeis.html): mesmo CSS, mesma ordem, fundo escuro por padrão.
+  const TEMAS = {
+    azul:    { claro: '#0284c7', escuro: '#38bdf8', bg: '#f0f9ff' },
+    verde:   { claro: '#059669', escuro: '#34d399', bg: '#f0fdf4' },
+    laranja: { claro: '#d97706', escuro: '#fbbf24', bg: '#fffbeb' },
+    roxo:    { claro: '#7c3aed', escuro: '#a78bfa', bg: '#f5f3ff' },
+    cinza:   { claro: '#475569', escuro: '#94a3b8', bg: '#f8fafc' },
+  };
+  const REL_ST = {
+    '':         ['Ativos no mês', FILTERS.ativas.f],
+    mes:        ['Abertas no mês', FILTERS.mes.f],
+    abertas:    ['Não encerradas', openIn],
+    acumuladas: ['Acumuladas', FILTERS.acumuladas.f],
+    aberta:     ['Pendente', (p, m) => openIn(p, m) && p.status === 'aberta'],
+    em_analise: ['Em Análise', (p, m) => openIn(p, m) && p.status === 'em_analise'],
+    enc:        ['Encerradas no mês', FILTERS.encerradas.f],
+  };
+  const REL_GRUPO = { conta: 'Conta → Departamento', dept: 'Departamento → Conta' };
+  const REL_CFG = ['pr-org', 'pr-de', 'pr-sig', 'pr-cargo', 'pr-title', 'pr-obs', 'pr-tema', 'pr-fundo'];
+  const relMes = k => { const t = Fmt.period(k); return t[0].toUpperCase() + t.slice(1); };
+  const storeName = id => M._D.projects.find(x => x.id === id)?.name || '';
+
+  // Grupos do relatório: { tag, nome }. Pendência sem departamento usa a loja dela no lugar.
+  const gConta = p => ({ tag: 'Conta', nome: Codes.conta(p.account_code) || '(sem conta)' });
+  const gDept = p => {
+    const loja = !p.department && storeName(p.project_id);
+    return loja ? { tag: 'Loja', nome: loja } : { tag: 'Departamento', nome: Codes.dept(p.department) || '(sem departamento)' };
+  };
+  const relNiveis = modo => modo === 'dept' ? [gDept, gConta] : [gConta, gDept];
+  function groupBy(list, f) {
+    const o = new Map();
+    list.forEach(p => { const g = f(p), k = g.tag + '|' + g.nome; if (!o.has(k)) o.set(k, { ...g, itens: [] }); o.get(k).itens.push(p); });
+    return [...o.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+  function situacao(p, m) {
+    if (!openIn(p, m)) return [p.status === 'cancelada' ? 'Cancelada' : 'Encerrada', 'e'];
+    if (FILTERS.acumuladas.f(p, m)) return ['Acumulada', 'a'];
+    return p.status === 'em_analise' ? ['Em Análise', 'n'] : ['Pendente', 'p'];
+  }
+
+  // ── Documento (HTML pronto para imprimir) ──
+  // o = { previa, mes, grupo, meta, org, de, para, sig, cargo, title, obs, tema, escuro, notas, resumo, area, assina, parcial, total, urls, who, umaLoja }
+  const PendDoc = {
+    paleta(o) {
+      const t = TEMAS[o.tema] || TEMAS.azul;
+      return { ac: o.escuro ? t.escuro : t.claro, ...(o.escuro ? {
+        P: { bg: '#0f172a', card: '#1e293b', sub: '#182235', border: '#334155', text: '#f8fafc', muted: '#94a3b8', soft: '#cbd5e1', head: 'rgba(56,189,248,.08)', note: 'rgba(0,0,0,.30)', chipTxt: '#000000', warnBg: 'rgba(245,158,11,.10)', warnBd: '#f59e0b', warnTx: '#fcd34d', b: { p: ['rgba(245,158,11,.20)', '#fcd34d'], e: ['rgba(16,185,129,.25)', '#6ee7b7'], a: ['rgba(239,68,68,.25)', '#fca5a5'], n: ['rgba(99,102,241,.25)', '#a5b4fc'] } },
+        red: '#f87171', amb: '#fbbf24', grn: '#34d399',
+      } : {
+        P: { bg: '#ffffff', card: '#ffffff', sub: '#f8fafc', border: '#e2e8f0', text: '#0f172a', muted: '#64748b', soft: '#334155', head: t.bg, note: '#f8fafc', chipTxt: '#ffffff', warnBg: '#fffbeb', warnBd: '#f59e0b', warnTx: '#92400e', b: { p: ['#fef3c7', '#92400e'], e: ['#d1fae5', '#065f46'], a: ['#fee2e2', '#991b1b'], n: ['#e0e7ff', '#3730a3'] } },
+        red: '#dc2626', amb: '#d97706', grn: '#059669',
+      }) };
+    },
+    css: ({ P, ac }) => `
+*{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@page{size:A4;margin:0}
+html,body{background:${P.bg}}
+body{font-family:"Segoe UI",Arial,sans-serif;font-size:13px;color:${P.text}}
+table.pg{width:100%;border-collapse:collapse}
+.sp{height:12mm}
+td.ct{padding:0 14mm;vertical-align:top}
+.letterhead{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:4px solid ${ac}}
+.org-name{font-size:1.15rem;font-weight:800;color:${ac};letter-spacing:-.3px}
+.org-sub{font-size:.78rem;color:${P.muted};margin-top:2px}
+.doc-date{text-align:right;font-size:.74rem;color:${P.muted}}
+.doc-date strong{color:${P.text}}
+.title-band{background:${P.head};border-left:5px solid ${ac};padding:12px 18px;margin:14px 0 16px;border-radius:0 6px 6px 0}
+.title-band h1{font-size:1.15rem;font-weight:700;color:${P.text};margin-bottom:4px}
+.title-band .meta{font-size:.78rem;color:${P.muted};line-height:1.8}
+.title-band .meta strong{color:${P.soft}}
+.warn{background:${P.warnBg};border:1px solid ${P.warnBd};border-radius:6px;padding:9px 14px;margin-bottom:16px;font-size:.82rem;color:${P.warnTx}}
+.routing{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.routing-box{border:1px solid ${P.border};border-radius:6px;padding:10px 14px;background:${P.sub}}
+.routing-box .lbl{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:${ac};margin-bottom:3px}
+.routing-box .val{font-size:.9rem;font-weight:600;color:${P.text}}
+.summary-grid{display:flex;border:1px solid ${P.border};border-radius:8px;overflow:hidden;margin-bottom:18px;background:${P.card}}
+.sg{flex:1;padding:10px 8px;text-align:center;border-right:1px solid ${P.border}}
+.sg.tot{flex:1.9;white-space:nowrap}
+.sg:last-child{border-right:none}
+.sg .n{font-size:1.45rem;font-weight:700;color:${P.text}}
+.sg .l{font-size:.62rem;color:${P.muted};text-transform:uppercase;letter-spacing:.3px;margin-top:2px}
+.sec-title{font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:${P.soft};margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid ${P.border}}
+.area-table{width:100%;border-collapse:collapse;margin-bottom:18px;font-size:.82rem}
+.area-table th{background:${P.head};padding:6px 10px;text-align:left;font-weight:700;color:${ac};border:1px solid ${P.border}}
+.area-table td{padding:6px 10px;border:1px solid ${P.border};color:${P.text}}
+.area-table tr:nth-child(even) td{background:${P.sub}}
+.rg{margin-bottom:16px}
+.db{border:1px solid ${P.border};border-radius:8px;background:${P.card};margin-bottom:6px;break-inside:avoid;page-break-inside:avoid;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.rg-h{background:${P.head};padding:10px 15px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;border:1px solid ${P.border};border-radius:8px;margin-bottom:6px;break-after:avoid;page-break-after:avoid}
+.rg-h strong{color:${ac};font-size:.95rem}
+.rg-lbl{font-size:.64rem;font-weight:700;text-transform:uppercase;color:${ac};padding:1px 6px;border-radius:3px;border:1px solid ${ac};margin-right:4px}
+.rg-lbl2{font-size:.64rem;font-weight:700;text-transform:uppercase;color:${P.muted};background:${P.sub};border:1px solid ${P.border};padding:1px 6px;border-radius:3px;margin-right:4px}
+.cb{background:${ac};color:${P.chipTxt};padding:2px 9px;border-radius:10px;font-size:.71rem;font-weight:700;white-space:nowrap}
+.vb{color:${ac};border:1px solid ${ac};padding:1px 8px;border-radius:10px;font-size:.71rem;font-weight:700;white-space:nowrap}
+.dh{background:${P.sub};padding:7px 15px;font-size:.77rem;color:${P.soft};font-weight:700;text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid ${P.border};border-radius:7px 7px 0 0;display:flex;justify-content:space-between;align-items:center;break-after:avoid;page-break-after:avoid}
+.di{padding:0 15px}
+.ri{display:flex;align-items:flex-start;gap:8px;padding:9px 0;border-bottom:1px solid ${P.border};break-inside:avoid;page-break-inside:avoid}
+.ri:last-child{border-bottom:none}
+.rn{font-size:.72rem;color:${P.muted};min-width:18px;text-align:right;padding-top:3px;flex-shrink:0}
+.rc{flex:1;min-width:0}
+.rc strong{font-size:.9rem;color:${P.text}}
+.mt{font-size:.75rem;color:${P.muted};margin-top:2px}
+.bd{padding:3px 8px;border-radius:4px;font-size:.71rem;font-weight:700;white-space:nowrap;flex-shrink:0}
+.anot{font-size:.8rem;line-height:1.6;color:${P.soft};margin-top:10px;padding:10px 12px;background:${P.note};border-radius:6px;border-left:3px solid ${ac}}
+.anot img{max-width:100%;height:auto;border-radius:4px;border:1px solid ${P.border};margin:6px 0;display:block;break-inside:avoid}
+.obs-box{background:${P.head};border:1px solid ${P.border};border-left:4px solid ${ac};border-radius:6px;padding:12px 16px;margin:20px 0;font-size:.83rem;color:${P.text};line-height:1.6;break-inside:avoid}
+.obs-box .obs-lbl{font-size:.7rem;font-weight:700;text-transform:uppercase;color:${ac};letter-spacing:.5px;margin-bottom:6px}
+.footer{margin-top:28px;padding-top:14px;border-top:1px solid ${P.border};display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:end;break-inside:avoid}
+.sig-line{border-bottom:1px solid ${P.muted};margin-top:34px;margin-bottom:5px}
+.sig-meta{font-size:.72rem;color:${P.muted}}
+.brand{text-align:right;font-size:.73rem;color:${P.muted};line-height:1.6}
+.db.lg{break-inside:auto;page-break-inside:auto}
+.rc,.val,.rg-h strong{overflow-wrap:anywhere}
+.anot img{max-height:230mm}
+.anot .who{font-size:.72rem;color:${P.muted}}
+.noprint{position:sticky;top:0;z-index:1;padding:12px 14mm;background:${P.bg};border-bottom:1px solid ${P.border};color:${P.muted};font-size:.8rem}
+.pb{background:${ac};color:${P.chipTxt};border:none;padding:10px 24px;margin-right:12px;border-radius:6px;cursor:pointer;font-size:.88rem;font-weight:600}
+@media print{.noprint{display:none}}
+@media screen{body{max-width:210mm;margin:0 auto}}
+@media screen and (max-width:640px){td.ct{padding:0 14px}.noprint{padding:12px 14px}.summary-grid{flex-wrap:wrap}.sg,.sg.tot{flex:1 0 25%}.routing{grid-template-columns:1fr}}`,
+
+    notas(o, p) {
+      if (!o.notas) return '';
+      return (p.messages || []).map(x => {
+        const at = atts(x), txt = at.length && x.content_text === '📎 Anexo' ? '' : esc(x.content_text || '').replace(/\n/g, '<br>');
+        const quem = [o.who(x.sender_id), x.created_at && Fmt.date(x.created_at)].filter(Boolean).join(', ');
+        return `<div class="anot"><div class="who">${esc(quem)}</div>${txt}${at.map(a => isImg(a) && o.urls[a.path] ? `<img src="${esc(o.urls[a.path])}" alt="${esc(a.name)}">` : `<div class="who">📎 ${esc(a.name)}</div>`).join('')}</div>`;
+      }).join('');
+    },
+    item(o, c, p, n) {
+      const [t, k] = situacao(p, o.mes), [bg, cor] = c.P.b[k], loja = storeName(p.project_id);
+      const meta = [p.area, p.subaccount && 'Subconta: ' + p.subaccount, !o.umaLoja && p.department && loja && 'Loja: ' + loja, 'Abertura: ' + relMes(ym(p.accounting_period)),
+        openIn(p, o.mes) ? p.due_period && 'Prev. Enc.: ' + relMes(ym(p.due_period)) : 'Encerrada em: ' + relMes(closedYm(p))].filter(Boolean).map(esc).join(' &nbsp;·&nbsp; ');
+      return `<div class="ri"><span class="rn">${n + 1}.</span><span class="bd" style="background:${bg};color:${cor}">${t}</span><div class="rc"><strong>${esc(p.subject)}</strong><div class="mt">${meta}</div>${Number(p.amount) ? `<div style="font-size:.78rem;color:${c.ac};font-weight:700;margin-top:3px">${Fmt.money(p.amount)}</div>` : ''}${this.notas(o, p)}</div></div>`;
+    },
+    grupos(o, c, items) {
+      const [n1, n2] = relNiveis(o.grupo), qtd = l => plural(l.length, 'item', 'itens');
+      return groupBy(items, n1).map(g => `<div class="rg"><div class="rg-h"><div><span class="rg-lbl">${g.tag}</span> <strong>${esc(g.nome)}</strong></div><div style="display:flex;gap:8px;align-items:center">${sum(g.itens) ? `<span class="vb">${Fmt.money(sum(g.itens))}</span>` : ''}<span class="cb">${qtd(g.itens)}</span></div></div>${groupBy(g.itens, n2).map(d => `<div class="db${d.itens.length > 8 ? ' lg' : ''}"><div class="dh"><div><span class="rg-lbl2">${d.tag}</span> ${esc(d.nome)}</div><div style="display:flex;gap:10px;align-items:center">${sum(d.itens) ? `<span style="color:${c.ac};font-weight:700;font-size:.8rem">${Fmt.money(sum(d.itens))}</span>` : ''}<span style="color:${c.P.muted};font-size:.75rem">${qtd(d.itens)}</span></div></div><div class="di">${d.itens.map((p, n) => this.item(o, c, p, n)).join('')}</div></div>`).join('')}</div>`).join('');
+    },
+    resumo(o, c, items) {
+      const cnt = f => items.filter(f).length, aberta = p => openIn(p, o.mes), un = f => new Set(items.map(p => f(p).nome)).size;
+      const card = (n, l, cor) => `<div class="sg"><div class="n"${cor ? ` style="color:${cor}"` : ''}>${n}</div><div class="l">${l}</div></div>`;
+      return `<div class="summary-grid">${card(items.length, 'Selecionados')}${card(cnt(p => aberta(p) && p.status !== 'em_analise'), 'Pendentes', c.red)}${card(cnt(p => aberta(p) && p.status === 'em_analise'), 'Em Análise', c.amb)}${card(cnt(p => !aberta(p)), 'Encerradas', c.grn)}${card(cnt(p => FILTERS.acumuladas.f(p, o.mes)), 'Acumuladas', c.red)}${card(un(gConta), 'Contas')}${card(un(gDept), 'Deptos')}${sum(items) ? `<div class="sg tot"><div class="n" style="font-size:1.05rem;color:${c.ac}">${Fmt.money(sum(items))}</div><div class="l">Valor Total</div></div>` : ''}</div>`;
+    },
+    areas(c, items) {
+      return `<div class="sec-title">Distribuição por Área</div><table class="area-table"><thead><tr><th>Área</th><th style="text-align:center">Qtd</th><th style="text-align:right">Valor</th></tr></thead><tbody>${groupBy(items, p => ({ tag: '', nome: p.area || '(sem área)' })).map(a => `<tr><td>${esc(a.nome)}</td><td style="text-align:center">${a.itens.length}</td><td style="text-align:right;color:${c.ac};font-weight:600">${sum(a.itens) ? Fmt.money(sum(a.itens)) : '—'}</td></tr>`).join('')}</tbody></table>`;
+    },
+
+    html(o, items) {
+      const c = this.paleta(o), agora = new Date().toLocaleString('pt-BR'), meta = o.meta.map(l => l.map(([k, v]) => `${k}: <strong>${esc(v)}</strong>`).join(' &nbsp;|&nbsp; ')).join('<br>');
+      const caixa = (l, v) => v ? `<div class="routing-box"><div class="lbl">${l}</div><div class="val">${esc(v)}</div></div>` : '<div></div>';
+      const corpo = `<div class="letterhead"><div><div class="org-name">${esc(o.org)}</div>${o.de ? `<div class="org-sub">${esc(o.de)}</div>` : ''}</div><div class="doc-date">Gerado em:<br><strong>${agora}</strong></div></div>
+<div class="title-band"><h1>${esc(o.title)}</h1><div class="meta">${meta}</div></div>
+${o.parcial && items.length < o.total ? `<div class="warn"><strong>Exportação parcial:</strong> este documento contém <strong>${items.length}</strong> de <strong>${o.total}</strong> pendências do filtro selecionado.</div>` : ''}
+${o.para || o.de ? `<div class="routing">${caixa('Para / Destinatário', o.para)}${caixa('De / Remetente', o.de)}</div>` : ''}
+${o.resumo ? this.resumo(o, c, items) : ''}${o.area ? this.areas(c, items) : ''}
+<div class="sec-title" style="margin-bottom:12px">Pendências</div>${this.grupos(o, c, items)}
+${o.obs ? `<div class="obs-box"><div class="obs-lbl">Observações</div>${esc(o.obs).replace(/\n/g, '<br>')}</div>` : ''}
+<div class="footer">${o.assina ? `<div class="sig-area"><div style="font-size:.85rem;font-weight:600;margin-bottom:2px">${esc(o.sig || 'Responsável Contabilidade')}</div>${o.cargo ? `<div style="font-size:.76rem;color:${c.P.muted}">${esc(o.cargo)}</div>` : ''}<div class="sig-line"></div><div class="sig-meta">Assinatura &nbsp;&nbsp;&nbsp;&nbsp; Data: ___/___/______</div></div>` : '<div></div>'}<div class="brand">${esc(o.org)}<br>${o.de ? esc(o.de) + '<br>' : ''}${agora}</div></div>`;
+      // A tabela repete a margem de 12 mm no topo e no fim de cada folha. O nome sugerido do PDF vem do <title>.
+      return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)} — ${relMes(o.mes)}</title><style>${this.css(c)}</style></head><body>
+${o.previa ? '' : '<div class="noprint"><button class="pb" onclick="window.print()">🖨️ Imprimir / Salvar como PDF</button>Para gerar o arquivo, escolha “Salvar como PDF” no lugar da impressora.</div>'}<table class="pg"><thead><tr><td><div class="sp"></div></td></tr></thead><tbody><tr><td class="ct">${corpo}</td></tr></tbody><tfoot><tr><td><div class="sp"></div></td></tr></tfoot></table></body></html>`;
+    },
+  };
+
   const PendRel = {
-    off: new Set(), items: [],
+    off: new Set(), items: [], groups: [], _t: 0,
     cfg() { try { return JSON.parse(localStorage.getItem('arf_pend_rel') || '{}'); } catch { return {}; } },
+
     async open() {
       const D = await M._fetch(), c = this.cfg(); this.off = new Set();
+      if (c.v !== 2) delete c['pr-fundo']; // antes o claro era o padrão e ficava salvo sem ninguém escolher
+      const loja = M.v.loja || (D.projects.length === 1 ? D.projects[0].id : '');
       const inp = (id, l, ph = '', v = c[id] || '') => `<div><label class="brand-label" for="${id}">${l}</label><input id="${id}" class="brand-input" maxlength="160" placeholder="${esc(ph)}" value="${esc(v)}" /></div>`;
       const sel = (id, l, os) => `<div><label class="brand-label" for="${id}">${l}</label><select id="${id}" class="brand-input">${os}</select></div>`;
       const chk = (id, l, on) => `<label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} /> ${l}</label>`;
-      UI.openModal({ title: '📊 Relatório de pendências', size: 'max-w-4xl', body: `<div class="space-y-4">
-        <div id="pr-filters" class="grid grid-cols-2 md:grid-cols-4 gap-3" oninput="PendRel.list()">
-          <div><label class="brand-label" for="pr-mes">Competência</label><input id="pr-mes" type="month" class="brand-input" value="${curYm()}" /></div>
-          ${sel('pr-st', 'Situação', Object.entries(REL_ST).map(([k, v]) => opt(k, v[0], '')).join(''))}
-          ${sel('pr-area', 'Área', '<option value="">Todas</option>' + AREAS.map(a => opt(a, a)).join(''))}
-          ${sel('pr-loja', 'Loja', '<option value="">Todas</option>' + D.projects.map(x => opt(x.id, x.name)).join(''))}
-          ${inp('pr-conta', 'Conta', 'Todas', '')}${inp('pr-dept', 'Departamento', 'Todos', '')}
-          ${sel('pr-grupo', 'Agrupar por', '<option value="conta">Conta → Departamento</option><option value="dept">Departamento → Conta</option>')}
+      const nav = (d, t, l) => `<button type="button" onclick="PendRel.month(${d})" aria-label="${l}" class="px-3 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50">${t}</button>`;
+      UI.openModal({ title: '📊 Relatório de pendências', size: 'max-w-6xl', body: `<div class="grid grid-cols-1 lg:grid-cols-2 gap-5" oninput="PendRel.changed(event)">
+        <div class="space-y-4 min-w-0">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label class="brand-label" for="pr-mes">Competência</label><div class="flex gap-1">${nav(-1, '‹', 'Mês anterior')}<input id="pr-mes" type="month" class="brand-input flex-1 min-w-0" value="${curYm()}" />${nav(1, '›', 'Próximo mês')}</div></div>
+            ${sel('pr-loja', 'Loja', (D.projects.length === 1 ? '' : '<option value="">Todas</option>') + D.projects.map(x => opt(x.id, x.name, loja)).join(''))}
+            ${sel('pr-st', 'Situação', Object.entries(REL_ST).map(([k, v]) => opt(k, v[0])).join(''))}
+            ${sel('pr-area', 'Área', '<option value="">Todas</option>' + AREAS.map(a => opt(a, a)).join(''))}
+            ${inp('pr-conta', 'Conta', 'Todas', '')}${inp('pr-dept', 'Departamento', 'Todos', '')}
+            ${sel('pr-grupo', 'Agrupar por', Object.entries(REL_GRUPO).map(([k, v]) => opt(k, v)).join(''))}
+          </div>
+          <div id="pr-list"></div>
+          <details class="border border-slate-200 rounded-xl p-4"><summary class="text-sm font-semibold text-slate-700 cursor-pointer">Personalizar o documento</summary>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">${inp('pr-org', 'Empresa', this.orgPadrao())}${inp('pr-title', 'Título', 'Relatório de Pendências Contábeis')}${inp('pr-de', 'De (remetente)', 'Ex.: Contabilidade')}${inp('pr-para', 'Para (destinatário)', 'Ex.: Gerente da loja', '')}${inp('pr-sig', 'Quem assina')}${inp('pr-cargo', 'Cargo')}
+              ${sel('pr-tema', 'Cor', Object.keys(TEMAS).map(t => opt(t, t[0].toUpperCase() + t.slice(1), c['pr-tema'] || 'azul')).join(''))}${sel('pr-fundo', 'Fundo', opt('escuro', 'Escuro (padrão)', c['pr-fundo']) + opt('claro', 'Claro (economiza tinta)', c['pr-fundo']))}
+              <div class="sm:col-span-2"><label class="brand-label" for="pr-obs">Observações finais</label><textarea id="pr-obs" class="brand-input h-16" maxlength="2000" placeholder="Ex.: Favor regularizar até o fechamento do mês.">${esc(c['pr-obs'] || '')}</textarea></div>
+              ${chk('pr-o-an', 'Mensagens e imagens')}${chk('pr-o-res', 'Resumo com totais', true)}${chk('pr-o-area', 'Distribuição por área', true)}${chk('pr-o-sig', 'Linha de assinatura', true)}${chk('pr-o-parc', 'Avisar se nem todos os itens foram incluídos')}</div></details>
         </div>
-        <div id="pr-list"></div>
-        <details class="border border-slate-200 rounded-xl p-4"><summary class="text-sm font-semibold text-slate-700 cursor-pointer">Personalizar o documento</summary>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">${inp('pr-org', 'Empresa', 'Ex.: Aporte Store')}${inp('pr-title', 'Título', 'Relatório de Pendências Contábeis')}${inp('pr-de', 'De (remetente)', 'Ex.: Contabilidade')}${inp('pr-para', 'Para (destinatário)', 'Ex.: Recursos Humanos', '')}${inp('pr-sig', 'Quem assina')}${inp('pr-cargo', 'Cargo')}
-            ${sel('pr-tema', 'Cor', Object.keys(TEMAS).map(t => opt(t, t[0].toUpperCase() + t.slice(1), c['pr-tema'] || 'azul')).join(''))}${sel('pr-fundo', 'Fundo', opt('claro', 'Claro (melhor para imprimir)', c['pr-fundo']) + opt('escuro', 'Escuro', c['pr-fundo']))}
-            <div class="sm:col-span-2"><label class="brand-label" for="pr-obs">Observações finais</label><textarea id="pr-obs" class="brand-input h-16" maxlength="2000">${esc(c['pr-obs'] || '')}</textarea></div>
-            ${chk('pr-o-an', 'Incluir anotações e imagens')}${chk('pr-o-res', 'Resumo com totais', true)}${chk('pr-o-area', 'Distribuição por área', true)}${chk('pr-o-sig', 'Linha de assinatura', true)}${chk('pr-o-parc', 'Avisar se nem todos os itens foram incluídos')}</div></details></div>`,
+        <div class="min-w-0"><p class="brand-label">Prévia do documento</p><div id="pr-prev" class="border border-slate-200 rounded-xl overflow-y-auto bg-slate-100" style="height:62vh"></div></div></div>`,
         footer: `<button onclick="UI.closeModal()" class="${BTN2}">Fechar</button><button onclick="PendRel.print()" class="${BTN1}">🖨️ Imprimir / Salvar PDF</button>` });
       this.list();
     },
+
+    orgPadrao: () => $('brand-login-name')?.textContent.trim() || 'ARF Gestão Contábil',
+    month(d) {
+      const [y, m] = (val('pr-mes') || curYm()).split('-').map(Number), n = new Date(y, m - 1 + d, 1);
+      $('pr-mes').value = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0'); this.list();
+    },
+    changed(e) {
+      if (e.target.dataset.sel) return;
+      if (['pr-mes', 'pr-loja', 'pr-st', 'pr-area', 'pr-conta', 'pr-dept', 'pr-grupo'].includes(e.target.id)) this.list(); else this.preview();
+    },
+
     list() {
-      const m = val('pr-mes') || curYm(), ac = val('pr-conta').toLowerCase(), dp = val('pr-dept').toLowerCase(), ar = val('pr-area'), lj = val('pr-loja');
-      this.items = M._D.pend.filter(p => REL_ST[val('pr-st')][1](p, m) && (!ac || ((p.account_code || '') + ' ' + Codes.conta(p.account_code)).toLowerCase().includes(ac)) && (!dp || ((p.department || '') + ' ' + Codes.dept(p.department)).toLowerCase().includes(dp)) && (!ar || p.area === ar) && (!lj || p.project_id === lj))
-        .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
+      const m = val('pr-mes') || curYm(), lj = val('pr-loja'), ar = val('pr-area'), has = (id, ...v) => v.join(' ').toLowerCase().includes(val(id).toLowerCase());
+      // Ordem de cadastro, como no sistema antigo (a lista vem da mais nova para a mais antiga)
+      this.items = [...M._D.pend].reverse().filter(p => REL_ST[val('pr-st')][1](p, m) && (!lj || p.project_id === lj) && (!ar || p.area === ar)
+        && has('pr-conta', p.account_code || '', Codes.conta(p.account_code)) && has('pr-dept', p.department || '', Codes.dept(p.department)))
+        .sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
+      this.groups = groupBy(this.items, relNiveis(val('pr-grupo'))[0]);
+      const cor = { a: 'bg-red-100 text-red-800', p: 'bg-amber-100 text-amber-800', e: 'bg-emerald-100 text-emerald-800', n: 'bg-blue-100 text-blue-800' };
+      const linha = p => { const [t, k] = situacao(p, m); return `<label class="flex items-center gap-3 px-3 py-2 text-sm cursor-pointer hover:bg-slate-50"><input type="checkbox" data-sel="1" ${this.off.has(p.id) ? '' : 'checked'} onchange="PendRel.toggle('${esc(p.id)}',this.checked)" /><span class="flex-1 min-w-0"><span class="block text-slate-800 truncate">${esc(p.subject)}</span><span class="text-xs font-semibold px-1.5 rounded ${cor[k]}">${t}</span></span><span class="font-semibold text-slate-700 whitespace-nowrap">${hasAmount(p) ? Fmt.money(p.amount) : ''}</span></label>`; };
       $('pr-list').innerHTML = !this.items.length ? '<p class="text-sm text-slate-500 text-center py-6">Nenhuma pendência com esses filtros.</p>'
-        : `<div class="flex items-center gap-2 mb-2 flex-wrap text-xs"><button onclick="PendRel.all(1)" class="text-blue-600 hover:underline">Marcar todas</button><button onclick="PendRel.all(0)" class="text-blue-600 hover:underline">Desmarcar todas</button><button onclick="PendRel.all(-1)" class="text-blue-600 hover:underline">Inverter</button><span id="pr-count" class="ml-auto font-semibold text-slate-600"></span></div>
-          <div class="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-64 overflow-y-auto">${this.items.map((p, i) => `<label class="flex items-center gap-3 px-3 py-2 text-sm cursor-pointer hover:bg-slate-50"><input type="checkbox" ${this.off.has(p.id) ? '' : 'checked'} onchange="PendRel.toggle(${i},this.checked)" /><span class="flex-1 min-w-0"><span class="block text-slate-800 truncate">${esc(p.subject)}</span><span class="block text-xs text-slate-400 truncate">${esc([Codes.conta(p.account_code), Codes.dept(p.department), p.area, Fmt.period(ym(p.accounting_period))].filter(Boolean).join(' · '))}</span></span><span class="font-semibold text-slate-700 whitespace-nowrap">${hasAmount(p) ? Fmt.money(p.amount) : ''}</span></label>`).join('')}</div>`;
+        : `<div class="flex items-center gap-2 mb-2 flex-wrap text-xs"><button type="button" onclick="PendRel.all(1)" class="text-blue-600 hover:underline">Marcar todas</button><button type="button" onclick="PendRel.all(0)" class="text-blue-600 hover:underline">Desmarcar todas</button><button type="button" onclick="PendRel.all(-1)" class="text-blue-600 hover:underline">Inverter</button><span id="pr-count" class="ml-auto font-semibold text-slate-600"></span></div>
+          <div class="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-64 overflow-y-auto">${this.groups.map(({ nome, itens }, i) => `<label class="flex items-center gap-3 px-3 py-2 text-xs font-bold text-slate-600 bg-slate-50 cursor-pointer"><input type="checkbox" data-sel="1" ${itens.every(p => this.off.has(p.id)) ? '' : 'checked'} onchange="PendRel.toggleGroup(${i},this.checked)" /><span class="flex-1 min-w-0 truncate">${esc(nome)}</span><span>${itens.length}</span></label>${itens.map(linha).join('')}`).join('')}</div>`;
       this.count();
     },
     chosen() { return this.items.filter(p => !this.off.has(p.id)); },
-    count() { const c = this.chosen(); if ($('pr-count')) $('pr-count').textContent = `${c.length} de ${this.items.length} · ${Fmt.money(sum(c))}`; },
-    toggle(i, on) { const id = this.items[i].id; if (on) this.off.delete(id); else this.off.add(id); this.count(); },
-    all(v) { this.items.forEach(p => { const on = v === 1 || (v === -1 && this.off.has(p.id)); if (on) this.off.delete(p.id); else this.off.add(p.id); }); this.list(); },
+    count() { const c = this.chosen(); if ($('pr-count')) $('pr-count').textContent = `${c.length} de ${this.items.length} · ${Fmt.money(sum(c))}`; this.preview(); },
+    mark(p, on) { if (on) this.off.delete(p.id); else this.off.add(p.id); },
+    toggle(id, on) { this.mark({ id }, on); this.keepScroll(); },
+    toggleGroup(i, on) { this.groups[i].itens.forEach(p => this.mark(p, on)); this.keepScroll(); },
+    all(v) { this.items.forEach(p => this.mark(p, v === 1 || (v === -1 && this.off.has(p.id)))); this.keepScroll(); },
+    keepScroll() { const box = () => $('pr-list').querySelector('.overflow-y-auto'), y = box()?.scrollTop || 0; this.list(); if (box()) box().scrollTop = y; },
+
+    async doc(previa) {
+      const on = id => $(id).checked, items = this.chosen(), notas = on('pr-o-an'), mes = val('pr-mes') || curYm(), loja = storeName(val('pr-loja'));
+      const o = {
+        previa, mes, grupo: val('pr-grupo'), total: this.items.length, umaLoja: !!loja,
+        meta: [[['Competência', relMes(mes)], ...(loja ? [['Loja', loja]] : []), ['Conta', val('pr-conta') || 'Todas'], ['Departamento', val('pr-dept') || 'Todos']],
+          [['Área', val('pr-area') || 'Todas'], ['Status', REL_ST[val('pr-st')][0]], ['Agrupamento', REL_GRUPO[val('pr-grupo')]]]],
+        org: val('pr-org') || this.orgPadrao(), de: val('pr-de'), para: val('pr-para'), sig: val('pr-sig'), cargo: val('pr-cargo'), title: val('pr-title') || 'Relatório de Pendências Contábeis', obs: val('pr-obs'),
+        tema: val('pr-tema'), escuro: val('pr-fundo') !== 'claro', notas, resumo: on('pr-o-res'), area: on('pr-o-area'), assina: on('pr-o-sig'), parcial: on('pr-o-parc'),
+        who: id => M._D.profiles.find(x => x.id === id)?.full_name || '', urls: {},
+      };
+      if (notas) o.urls = await Anexos.urls(items.flatMap(allAtts).filter(isImg));
+      return PendDoc.html(o, items);
+    },
+
+    // Prévia em folha A4 reduzida; sandbox = sem scripts
+    preview() {
+      clearTimeout(this._t);
+      this._t = setTimeout(async () => {
+        if (!$('pr-prev')) return;
+        if (!this.chosen().length) { $('pr-prev').innerHTML = '<p class="text-sm text-slate-500 text-center p-8">Marque pelo menos uma pendência.</p>'; return; }
+        const n = this._n = (this._n || 0) + 1;
+        let html; try { html = await this.doc(true); } catch (e) { html = null; }
+        const box = $('pr-prev'); if (!box || n !== this._n) return;
+        if (!html) { box.innerHTML = '<p class="text-sm text-slate-500 text-center p-8">Não foi possível montar a prévia. Confira a conexão.</p>'; return; }
+        const y = box.scrollTop, k = box.clientWidth / 794, f = document.createElement('iframe');
+        f.title = 'Prévia do relatório'; f.setAttribute('sandbox', 'allow-same-origin'); f.tabIndex = -1;
+        f.style.cssText = `width:794px;height:1123px;border:0;transform-origin:0 0;transform:scale(${k});display:block`;
+        f.onload = () => { const h = f.contentDocument.documentElement.scrollHeight; f.style.height = h + 'px'; w.style.height = h * k + 'px'; box.scrollTop = y; };
+        const w = document.createElement('div'); w.style.cssText = `overflow:hidden;height:${1123 * k}px`; w.append(f); f.srcdoc = html; box.replaceChildren(w);
+      }, 250);
+    },
 
     async print() {
-      const items = this.chosen(); if (!items.length) { UI.toast('Marque pelo menos uma pendência', 'warning'); return; }
-      try { localStorage.setItem('arf_pend_rel', JSON.stringify(Object.fromEntries(CFG.map(k => [k, val(k)])))); } catch { /* configuração é opcional */ }
+      if (!this.chosen().length) { UI.toast('Marque pelo menos uma pendência', 'warning'); return; }
+      try { localStorage.setItem('arf_pend_rel', JSON.stringify({ v: 2, ...Object.fromEntries(REL_CFG.map(k => [k, val(k)])) })); } catch { /* configuração é opcional */ }
       const w = window.open('', '_blank'); if (!w) { UI.toast('O navegador bloqueou a janela do relatório. Permita pop-ups para este site.', 'warning', 8000); return; }
       w.document.write('<p style="font-family:sans-serif;padding:24px">Preparando o relatório…</p>');
-      try {
-        const urls = $('pr-o-an').checked ? await Anexos.urls(items.flatMap(allAtts).filter(isImg)) : {};
-        const html = this.html(items, urls); w.document.open(); w.document.write(html); w.document.close();
-      } catch (e) { w.close(); UI.toast('Não foi possível montar o relatório: ' + e.message, 'error', 8000); }
-    },
-    html(items, urls) {
-      const on = id => $(id).checked, m = val('pr-mes') || curYm(), dark = val('pr-fundo') === 'escuro', ac = dark ? { azul: '#38bdf8', verde: '#34d399', laranja: '#fbbf24', roxo: '#a78bfa', cinza: '#cbd5e1' }[val('pr-tema')] : TEMAS[val('pr-tema')];
-      const P = dark ? { bg: '#0f172a', card: '#1e293b', bd: '#334155', tx: '#f8fafc', mu: '#94a3b8' } : { bg: '#fff', card: '#f8fafc', bd: '#e2e8f0', tx: '#0f172a', mu: '#64748b' };
-      const money = v => v ? Fmt.money(v) : '', acum = p => FILTERS.acumuladas.f(p, m), stTxt = p => openIn(p, m) ? (acum(p) ? 'Acumulada' : p.status === 'em_analise' ? 'Em análise' : 'Aberta') : (p.status === 'cancelada' ? 'Cancelada' : 'Encerrada');
-      const store = id => M._D.projects.find(x => x.id === id)?.name, group = (l, f) => { const o = new Map(); l.forEach(p => { const k = f(p); o.set(k, [...(o.get(k) || []), p]); }); return [...o].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')); };
-      const fC = p => Codes.conta(p.account_code) || '(sem conta)', fD = p => Codes.dept(p.department) || '(sem departamento)', byC = val('pr-grupo') === 'conta';
-      const cnt = f => items.filter(f).length, title = val('pr-title') || 'Relatório de Pendências Contábeis', org = val('pr-org') || 'ARF Gestão Contábil', now = new Date().toLocaleString('pt-BR');
-      const item = (p, n) => `<div class="it"><span class="n">${n + 1}.</span><div class="b"><div class="r"><strong>${esc(p.subject)}</strong><b>${hasAmount(p) ? Fmt.money(p.amount) : ''}</b></div><div class="mu">${[stTxt(p), p.area, p.subaccount && 'Subconta ' + p.subaccount, store(p.project_id), 'Abertura ' + Fmt.period(ym(p.accounting_period)), openIn(p, m) ? p.due_period && 'Previsão ' + Fmt.period(ym(p.due_period)) : 'Encerrada em ' + Fmt.period(closedYm(p))].filter(Boolean).map(esc).join(' · ')}</div>${on('pr-o-an') ? (p.messages || []).map(x => `<div class="an">${esc(x.content_text || '').replace(/\n/g, '<br>')}${atts(x).map(a => isImg(a) && urls[a.path] ? `<img src="${esc(urls[a.path])}" alt="${esc(a.name)}">` : `<div class="mu">📎 ${esc(a.name)}</div>`).join('')}</div>`).join('') : ''}</div></div>`;
-      const filt = [['Competência', Fmt.period(m)], ['Situação', REL_ST[val('pr-st')][0]], ['Área', val('pr-area')], ['Conta', val('pr-conta')], ['Departamento', val('pr-dept')], ['Loja', store(val('pr-loja'))]].filter(x => x[1]).map(([a, b]) => `${a}: <b>${esc(b)}</b>`).join(' &nbsp;|&nbsp; ');
-      const kp = (n, l) => `<div><b>${n}</b><span>${l}</span></div>`;
-      return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} ${esc(Fmt.period(m))}</title><style>
-*{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:12mm}html,body{background:${P.bg}}body{font:13px/1.45 "Segoe UI",Arial,sans-serif;color:${P.tx};max-width:900px;margin:0 auto;padding:20px}
-.hd{display:flex;justify-content:space-between;gap:12px;border-bottom:4px solid ${ac};padding-bottom:10px}.hd b{font-size:18px;color:${ac}}.mu{color:${P.mu};font-size:12px}h1{font-size:18px;margin:14px 0 4px}h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;margin:18px 0 8px;color:${P.mu}}
-.rt{display:flex;gap:12px;margin-top:12px}.rt div{flex:1;border:1px solid ${P.bd};border-radius:6px;padding:8px 12px}.kp{display:flex;flex-wrap:wrap;border:1px solid ${P.bd};border-radius:8px;margin-top:14px;background:${P.card}}.kp div{flex:1;min-width:90px;text-align:center;padding:10px 6px}.kp b{display:block;font-size:17px;white-space:nowrap}.kp span{font-size:10px;text-transform:uppercase;color:${P.mu}}
-table{width:100%;border-collapse:collapse}td,th{border:1px solid ${P.bd};padding:6px 10px;text-align:left}.g{margin-bottom:16px}.gh,.dh,.r{display:flex;justify-content:space-between;gap:10px}.gh{background:${P.card};border-left:4px solid ${ac};padding:9px 12px;font-size:14px;font-weight:700;break-after:avoid}.dh{padding:7px 12px;font-weight:600;color:${P.mu};border-bottom:1px solid ${P.bd};break-after:avoid}
-.it{display:flex;gap:8px;padding:9px 12px;border-bottom:1px solid ${P.bd}}.it:not(:has(.an)){break-inside:avoid}.n{color:${P.mu}}.b{flex:1;min-width:0;overflow-wrap:anywhere}.r b{white-space:nowrap;color:${ac}}.an{margin-top:8px;padding:8px 10px;border-left:3px solid ${ac};background:${P.card}}.an img{display:block;max-width:100%;max-height:220mm;margin:6px 0;break-inside:avoid}
-.wn,.ob{border:1px solid ${P.bd};border-left:4px solid ${ac};padding:10px 14px;margin-top:14px}.ft{display:flex;justify-content:space-between;gap:30px;margin-top:50px;break-inside:avoid}.sg{border-top:1px solid ${P.mu};padding-top:6px;min-width:260px}.pb{background:${ac};color:${dark ? '#000' : '#fff'};border:0;border-radius:6px;padding:11px 22px;font-weight:600;font-size:14px;cursor:pointer;margin-bottom:16px}@media print{.pb{display:none}body{padding:0;max-width:none}}
-</style></head><body><button class="pb" onclick="print()">🖨️ Imprimir / Salvar como PDF</button>
-<div class="hd"><div><b>${esc(org)}</b><div class="mu">${esc(val('pr-de'))}</div></div><div class="mu" style="text-align:right">Gerado em<br>${now}</div></div><h1>${esc(title)}</h1><div class="mu">${filt}</div>
-${val('pr-para') || val('pr-de') ? `<div class="rt">${val('pr-para') ? `<div><span class="mu">Para</span><br><b>${esc(val('pr-para'))}</b></div>` : ''}${val('pr-de') ? `<div><span class="mu">De</span><br><b>${esc(val('pr-de'))}</b></div>` : ''}</div>` : ''}
-${on('pr-o-parc') && items.length < this.items.length ? `<div class="wn">Este documento traz <b>${items.length}</b> de <b>${this.items.length}</b> pendências do filtro.</div>` : ''}
-${on('pr-o-res') ? `<div class="kp">${kp(items.length, 'Itens')}${kp(cnt(p => openIn(p, m) && p.status !== 'em_analise'), 'Abertas')}${kp(cnt(p => openIn(p, m) && p.status === 'em_analise'), 'Em análise')}${kp(cnt(p => !openIn(p, m)), 'Encerradas')}${kp(cnt(acum), 'Acumuladas')}${kp(Fmt.money(sum(items)), 'Valor total')}</div>` : ''}
-${on('pr-o-area') ? `<h2>Distribuição por área</h2><table><tr><th>Área</th><th>Itens</th><th>Valor</th></tr>${group(items, p => p.area || '(sem área)').map(([k, l]) => `<tr><td>${esc(k)}</td><td>${l.length}</td><td>${money(sum(l)) || '–'}</td></tr>`).join('')}</table>` : ''}
-<h2>Pendências</h2>${group(items, byC ? fC : fD).map(([k, l]) => `<div class="g"><div class="gh"><span>${esc(k)}</span><span>${money(sum(l))}</span></div>${group(l, byC ? fD : fC).map(([k2, l2]) => `<div class="dh"><span>${esc(k2)}</span><span>${money(sum(l2))}</span></div>${l2.map(item).join('')}`).join('')}</div>`).join('')}
-${val('pr-obs') ? `<div class="ob"><b>Observações</b><br>${esc(val('pr-obs')).replace(/\n/g, '<br>')}</div>` : ''}
-${on('pr-o-sig') ? `<div class="ft"><div class="sg"><b>${esc(val('pr-sig') || 'Responsável')}</b><div class="mu">${esc(val('pr-cargo'))}</div></div><div class="mu">Data: ___/___/______</div></div>` : ''}</body></html>`;
+      try { const html = await this.doc(false); w.document.open(); w.document.write(html); w.document.close(); }
+      catch (e) { w.close(); UI.toast('Não foi possível montar o relatório: ' + e.message, 'error', 8000); }
     },
   };
   window.PendRel = PendRel;
