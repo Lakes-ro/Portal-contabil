@@ -1,6 +1,12 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-28 · app **1.12.2** · cache do SW `arf-v1.12.2` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-28 · app **1.12.3** · cache do SW `arf-v1.12.3` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## Rodada 1.12.3 (2026-12-28) — criar categoria ao lançar nota
+**Pedido (Gama):** o usuário de compras poder criar categorias para lançar.
+- **Categoria = setor** (`sectors`). O campo "Setor / categoria da compra" tem a opção "➕ Criar nova categoria"; ela é gravada junto com a nota (`X.sectorFields`, `X.sectorErr`, `X.resolveSector`, em `extras.js`). Também em "Alterar origem".
+- **Quem cria:** todo papel com "Lançar notas fiscais". Editar, desativar e excluir continuam só com "Gerir setores". Nome repetido reaproveita a categoria existente.
+- **SQL `supabase/arf-1.12.3-categorias.sql`:** troca só a política `sectors_insert`. Sem ele, quem não gere setores recebe um aviso ao criar.
 
 ## Rodada 1.12.1 (2026-12-28) — janela não fecha ao selecionar texto
 **Pedido (Gama):** ao selecionar o texto de um campo e soltar o mouse fora, a janela fechava e a edição se perdia.

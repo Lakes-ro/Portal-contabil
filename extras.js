@@ -1,11 +1,12 @@
 'use strict';
 // ================================================================
-// ARF - extras.js  |  v1.9.1  (carregar DEPOIS de app.js e info.js)
+// ARF - extras.js  |  v1.12.3  (carregar DEPOIS de app.js e info.js)
 // Lançamento rápido com setor + solicitante · Conferência ("Lançada") · Setores
 // · Usuários (CRUD fácil, delegável) · papel Desenvolvedor · novas permissões
 // · Demo com troca de perfil · Tutorial de primeiro acesso (por usuário + dispositivo).
 // Não altera app.js: estende os módulos existentes em tempo de carga.
 // SQL necessário (modo real): supabase/arf-1.7.sql · Edge Function: manage-user
+// Criar categoria ao lançar nota: supabase/arf-1.12.3-categorias.sql
 // ================================================================
 (function () {
   const PRIV = ['admin', 'desenvolvedor'];
@@ -112,6 +113,49 @@
     }
     return { id: v, name: profiles.find(p => p.id === v)?.full_name || null };
   };
+  // Setor/categoria da nota. Quem lança nota pode criar um na hora; editar e excluir continuam em "Gerir setores".
+  X.canAddSector = () => RBAC.can('canManageSectors') || RBAC.can('canCreateNote');
+  X.sectorFields = (pf, sectors, selId, blank) => {
+    const list = sectors.filter(s => s.is_active !== false || s.id === selId);
+    return `<select id="${pf}-sector" class="brand-input" onchange="ArfSetor.toggle('${pf}')">
+        <option value="">${blank}</option>
+        ${list.map(s => `<option value="${esc(s.id)}" ${s.id === selId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+        ${X.canAddSector() ? '<option value="__new">➕ Criar nova categoria</option>' : ''}</select>
+      <input id="${pf}-sectorname" class="brand-input mt-2 hidden" maxlength="60" autocomplete="off" placeholder="Nome da nova categoria" aria-label="Nome da nova categoria" />`;
+  };
+  // mensagem de erro do campo, ou '' se dá para seguir
+  X.sectorErr = (pf, need) => {
+    const v = document.getElementById(pf + '-sector')?.value || '';
+    if (v === '__new') return (document.getElementById(pf + '-sectorname')?.value || '').trim().length < 2 ? 'Digite o nome da nova categoria (mín. 2 letras)' : '';
+    return need && !v ? 'Selecione o setor / categoria da compra' : '';
+  };
+  // devolve o id escolhido; se for categoria nova, cria antes (ou reaproveita a que já tem o mesmo nome)
+  X.resolveSector = async pf => {
+    const sel = document.getElementById(pf + '-sector'), inp = document.getElementById(pf + '-sectorname');
+    if (sel?.value !== '__new') return sel?.value || null;
+    const name = inp.value.trim().replace(/\s+/g, ' '), key = x => (x || '').trim().toLowerCase();
+    const find = async () => (await DB.get('sectors')).data.find(s => key(s.name) === key(name));
+    let s = await find();
+    if (!s) {
+      try { s = (await DB.insert('sectors', { name, is_active: true })).data; }
+      catch (e) {
+        if (e?.cause?.code === '23505') s = await find();   // outra pessoa criou no mesmo instante
+        else if (/row-level security|permission denied/i.test(e?.cause?.message || '')) throw new Error('O banco ainda não permite criar categorias por aqui. Peça ao administrador para executar supabase/arf-1.12.3-categorias.sql.');
+        if (!s) throw e;
+      }
+    }
+    if (s.is_active === false) throw new Error(`A categoria “${s.name}” já existe, mas está desativada. Peça ao administrador para reativar em Setores.`);
+    // o campo passa a apontar para a categoria criada: se o resto falhar, tentar de novo não duplica
+    if (![...sel.options].some(o => o.value === s.id)) sel.insertBefore(new Option(s.name, s.id), sel.querySelector('option[value="__new"]'));
+    sel.value = s.id; inp.value = ''; inp.classList.add('hidden');
+    return s.id;
+  };
+  window.ArfSetor = {
+    toggle(pf) {
+      const inp = document.getElementById(pf + '-sectorname'), on = document.getElementById(pf + '-sector')?.value === '__new';
+      inp?.classList.toggle('hidden', !on); if (on) inp?.focus();
+    },
+  };
   X.refresh = async () => {
     try { if (['notas-fiscais', 'dashboard', 'conferencia', 'pix'].includes(S.module)) await App.navigate(S.module); } catch (e) { console.warn(e); }
   };
@@ -150,8 +194,8 @@
         <div class="bg-brand-50 border border-brand-100 rounded-xl p-4">
           <p class="text-xs font-bold text-brand-800 uppercase tracking-wide mb-3">🏷️ De quem é esta nota?</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><label class="brand-label" for="qn-sector">Setor da compra ${this._need ? '*' : ''}</label>
-              <select id="qn-sector" class="brand-input"><option value="">Selecione…</option>${actS.map(s => `<option value="${esc(s.id)}" ${s.id === me.sector_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+            <div><label class="brand-label" for="qn-sector">Setor / categoria da compra ${this._need ? '*' : ''}</label>
+              ${X.sectorFields('qn', actS, me.sector_id, 'Selecione…')}</div>
             <div><label class="brand-label" for="qn-req">Solicitante (quem pediu) *</label>${X.reqFields('qn', profiles, (profiles || []).some(p => p.id === S.user.id && p.is_active !== false) ? S.user.id : '', '')}</div>
           </div></div>
         <div><p class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3 pb-2 border-b">Nota</p>
@@ -195,8 +239,8 @@
       if (!RBAC.can('canCreateNote')) { UI.toast('Sem permissão', 'error'); return; }
       const g = id => (document.getElementById(id)?.value || '').trim();
       const gross = parseFloat(document.getElementById('qn-gross')?.value || 0);
-      const sector = g('qn-sector'); const rq = X.readReq('qn', this._profiles || []);
-      if (this._need && !sector) { UI.toast('Selecione o setor da compra', 'warning'); return; }
+      const rq = X.readReq('qn', this._profiles || []), se = X.sectorErr('qn', this._need);
+      if (se) { UI.toast(se, 'warning'); return; }
       if (rq.err) { UI.toast(rq.err, 'warning'); return; }
       if (!g('qn-emitter') || !g('qn-cnpj') || !(gross > 0) || !g('qn-project') || !g('qn-period')) { UI.toast('Preencha emitente, CPF/CNPJ, valor, loja e competência', 'warning'); return; }
       const dg = g('qn-cnpj').replace(/\D/g, '');
@@ -211,6 +255,8 @@
           const { data: all } = await DB.get('notes_fiscal');
           if (all.some(x => x.status !== 'cancelada' && String(x.emitter_cnpj || '').replace(/\D/g, '') === dg && String(x.fiscal_note_number || '').trim().toLowerCase() === num.toLowerCase())) { UI.toast('Esta nota (mesmo emitente e número) já foi lançada.', 'warning', 6000); return; }
         }
+        let sector;
+        try { sector = await X.resolveSector('qn'); } catch (e) { UI.toast((e.cause ? X.sqlHint(e) : e.message), 'error', 8000); return; }
         const type = dg.length === 11 ? 'pessoa_fisica' : 'simples', c = FiscalEngine.calculate(type, gross);   // só para cadastro; não há retenção
         const row = {
           project_id: g('qn-project'), bank_account_id: g('qn-bank') || null, emitter_name: g('qn-emitter'), emitter_cnpj: g('qn-cnpj'), emitter_type: type,
@@ -219,7 +265,7 @@
           pis_rate: c.pis_rate, pis_withheld: c.pis_withheld, cofins_rate: c.cofins_rate, cofins_withheld: c.cofins_withheld,
           csll_rate: c.csll_rate, csll_withheld: c.csll_withheld, inss_rate: c.inss_rate, inss_withheld: c.inss_withheld,
           competency_period: g('qn-period') + '-01', status: 'pendente', created_by: S.user.id,
-          sector_id: sector || null, requester_id: rq.id, requester_name: rq.name,
+          sector_id: sector, requester_id: rq.id, requester_name: rq.name,
         };
         if (S.demoMode) row.launch_status = 'a_lancar';   // no modo real o trigger do banco força 'a_lancar'
         if (NotaFoto.file) {
@@ -394,13 +440,15 @@
       const [sec, { data: profiles }] = await Promise.all([X.sectors(), DB.get('profiles')]);
       this._p = profiles;
       UI.openModal({ title: '✏️ Alterar origem da nota', size: 'max-w-md', body: `<div class="space-y-4"><p class="text-sm text-slate-500">${esc(n.emitter_name)} · ${esc(n.fiscal_note_number || '–')}</p>
-        <div><label class="brand-label" for="eo-sector">Setor</label><select id="eo-sector" class="brand-input"><option value="">—</option>${sec.list.filter(s => s.is_active !== false || s.id === n.sector_id).map(s => `<option value="${esc(s.id)}" ${s.id === n.sector_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+        <div><label class="brand-label" for="eo-sector">Setor / categoria</label>${X.sectorFields('eo', sec.list, n.sector_id, '—')}</div>
         <div><label class="brand-label" for="eo-req">Solicitante</label>${X.reqFields('eo', profiles, n.requester_id || '', n.requester_id ? '' : (n.requester_name || ''))}</div></div>`,
         footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="ModConferencia.saveOrigin('${esc(id)}')" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Salvar</button>` });
     },
     async saveOrigin(id) {
-      const sector = document.getElementById('eo-sector')?.value || null; const rq = X.readReq('eo', this._p || []);
-      if (rq.err) { UI.toast(rq.err, 'warning'); return; }
+      const rq = X.readReq('eo', this._p || []), err = X.sectorErr('eo', false) || rq.err;
+      if (err) { UI.toast(err, 'warning'); return; }
+      let sector;
+      try { sector = await X.resolveSector('eo'); } catch (e) { UI.toast((e.cause ? X.sqlHint(e) : e.message), 'error', 8000); return; }
       try {
         if (S.demoMode) await DB.update('notes_fiscal', id, { sector_id: sector, requester_id: rq.id, requester_name: rq.name });
         else { const { error } = await S.sbClient.rpc('update_note_origin', { p_id: id, p_sector: sector, p_requester: rq.id, p_requester_name: rq.name }); if (error) throw DB._err(error, 'Origem'); }
@@ -724,7 +772,7 @@
       st.push({ i: '👋', t: `Bem-vindo(a), ${nome}!`, x: `Você entrou como <b>${papel}</b>. Este tour rápido mostra só o que o seu perfil pode fazer. Leva menos de 1 minuto.${S.demoMode ? '<br><br>🧪 <b>Modo demonstração:</b> os dados ficam só neste navegador e você pode trocar de perfil a qualquer momento.' : ''}` });
       if (S.demoMode) st.push({ i: '🧪', t: 'Troque de perfil', x: 'Use este seletor para ver o sistema como <b>Compras</b>, <b>Tesoureiro Assistente</b>, <b>Contador</b>, <b>Desenvolvedor</b> e outros. Cada perfil enxerga menus e botões diferentes.', target: '#demo-role-wrap' });
       st.push({ i: '📅', t: 'Período de competência', x: 'Escolha aqui o mês que você está trabalhando. Notas, pendências e relatórios seguem este período.', target: '#period-selector' });
-      if (c('canCreateNote')) st.push({ i: '⚡', t: 'Lançar uma nota', x: 'Em <b>Notas Fiscais</b>, clique em <b>⚡ Lançar nota</b>. Informe primeiro <b>o setor</b> e <b>quem pediu a compra</b> (solicitante); depois emitente, valor e loja. Use <b>Salvar e lançar outra</b> para várias notas seguidas.', target: nav('notas-fiscais') });
+      if (c('canCreateNote')) st.push({ i: '⚡', t: 'Lançar uma nota', x: 'Em <b>Notas Fiscais</b>, clique em <b>⚡ Lançar nota</b>. Informe primeiro <b>o setor ou categoria</b> (se não existir, crie na hora) e <b>quem pediu a compra</b> (solicitante); depois emitente, valor e loja. Use <b>Salvar e lançar outra</b> para várias notas seguidas.', target: nav('notas-fiscais') });
       if (X.canSeeConf()) st.push({ i: '✔', t: 'Conferência de notas', x: c('canCheckNotes') ? 'Aqui chegam as notas lançadas. Confira cada uma e clique em <b>✔ Lançada</b> (ou <b>Em análise</b> / <b>Devolver</b> com o motivo). Dá para marcar várias de uma vez.' : 'Acompanhe aqui o andamento: quais notas estão <b>a lançar</b>, <b>em análise</b>, <b>lançadas</b> ou <b>devolvidas</b>, por setor. Sua visão é somente leitura.', target: nav('conferencia') });
       if (c('canApprove')) st.push({ i: '🏦', t: 'Aprovar, Pix e conciliar', x: 'Aprove as notas pendentes, gere o <b>Pix</b> (QR Code e copia-e-cola) e registre o pagamento conciliado.', target: nav('pix') });
       if (c('canSendPend')) st.push({ i: '💬', t: 'Pendências internas', x: 'Peça documentos ou esclarecimentos a um colega e acompanhe a conversa até resolver. O número vermelho mostra o que está aberto.', target: nav('pendencias') });
