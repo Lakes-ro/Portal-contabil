@@ -1,6 +1,6 @@
 'use strict';
 // ================================================================
-// ARF - pendencias.js  |  v1.12.0  (carregar DEPOIS de app.js e extras.js)
+// ARF - pendencias.js  |  v1.12.2  (carregar DEPOIS de app.js e extras.js)
 // Pendências completas: valor, conta/subconta, departamento, área, previsão de encerramento,
 // imagens e arquivos (câmera, Ctrl+V, arrastar) com zoom, filtros por mês, acumuladas,
 // relatório para imprimir/PDF, nomes de contas/departamentos, anotações do mês e
@@ -11,7 +11,7 @@
 // SQL necessário (modo real): supabase/arf-1.10-pendencias.sql e supabase/arf-1.10.1-pend-lojas.sql
 // ================================================================
 (function () {
-  const VERSION = '1.12.0';
+  const VERSION = '1.12.2';
   const SQL_FILE = 'supabase/arf-1.10-pendencias.sql';
   const AREAS = ['Ativo', 'Passivo', 'DRE', 'Fiscal', 'Societário'];
   const OPEN = ['aberta', 'em_analise'];
@@ -61,7 +61,7 @@
   const FILTERS = {
     ativas:     { l: 'Visão do mês',  f: (p, m) => openIn(p, m) || closedYm(p) === m },
     mes:        { l: '📅 Do mês',     f: (p, m) => ym(p.accounting_period) === m },
-    acumuladas: { l: '🔴 Acumuladas', f: (p, m) => ym(p.accounting_period) < m && openIn(p, m) },
+    acumuladas: { l: '🔴 Antigas', f: (p, m) => ym(p.accounting_period) < m && openIn(p, m) },
     encerradas: { l: '🟢 Encerradas', f: (p, m) => closedYm(p) === m },
     todas:      { l: '📁 Histórico',  f: () => true },
   };
@@ -457,7 +457,7 @@
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
           ${kpi('Em aberto', abertas.length, 'até ' + Fmt.period(m), 'kpi-amber', 'text-amber-600')}
           ${kpi('Valor em aberto', Fmt.money(sum(abertas)), plural(abertas.filter(hasAmount).length, 'com valor', 'com valor'), 'kpi-blue', 'text-brand-800')}
-          ${kpi('Acumuladas', acum.length, 'de meses anteriores', 'kpi-red', 'text-red-600')}
+          ${kpi('Antigas', acum.length, 'de meses anteriores', 'kpi-red', 'text-red-600')}
           ${kpi('Encerradas no mês', enc.length, Fmt.money(sum(enc)), 'kpi-green', 'text-emerald-700')}</div>`;
       $('pd-filters').innerHTML = Object.entries(FILTERS).map(([k, f]) => `<button onclick="ModPendencias.setFilter('${k}')" aria-pressed="${k === this.v.filter}" class="text-xs font-semibold px-3 py-1.5 rounded-full border ${k === this.v.filter ? 'bg-brand-800 text-white border-brand-800' : 'border-slate-300 text-slate-600 bg-white hover:bg-slate-50'}">${f.l} (${pend.filter(p => f.f(p, m)).length})</button>`).join('');
       const q = this.v.q.trim().toLowerCase();
@@ -472,7 +472,7 @@
           return `<div role="button" tabindex="0" class="bg-white rounded-xl border border-slate-200 border-l-4 ${bc[p.priority] || 'border-l-slate-300'} p-4 hover:shadow-sm cursor-pointer" onclick="ModPendencias.openThread('${esc(p.id)}')" onkeydown="if(event.key==='Enter'&&event.target===this)this.click()"><div class="flex items-start gap-3">
             ${im ? `<img data-pa="${esc(im.path)}" data-scroll="1" alt="Imagem da pendência" title="Clique para ampliar" onclick="event.stopPropagation();PendAnexos.zoomPend('${esc(p.id)}')" class="h-14 w-14 object-cover rounded-lg border border-slate-200 bg-slate-100 cursor-zoom-in flex-shrink-0" />` : ''}
             <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-2 mb-1 flex-wrap">${UI.badge(p.status)}<span class="text-xs text-slate-500">${PRIORITY_LABELS[p.priority] || ''}</span>${FILTERS.acumuladas.f(p, m) ? '<span class="text-xs font-semibold text-red-700">🔴 Acumulada</span>' : ''}</div>
+              <div class="flex items-center gap-2 mb-1 flex-wrap">${UI.badge(p.status)}<span class="text-xs text-slate-500">${PRIORITY_LABELS[p.priority] || ''}</span>${FILTERS.acumuladas.f(p, m) ? '<span class="text-xs font-semibold text-red-700">🔴 Antiga</span>' : ''}</div>
               <p class="font-semibold text-slate-800 text-sm break-words">${esc(p.subject)}</p>
               ${tags.length ? `<p class="text-xs text-slate-600 mt-1 break-words">${tags.map(esc).join(' · ')}</p>` : ''}
               <p class="text-xs text-slate-400 mt-1">${store(p.project_id) ? '📍 <b class="text-slate-600">' + esc(store(p.project_id)) + '</b> · ' : ''}${esc(name(p.sender_id))}${dest}${p.recipient_id && p.recipient_id !== p.sender_id ? ' → ' + esc(name(p.recipient_id)) : ''}</p></div>
@@ -821,7 +821,7 @@
     '':         ['Ativos no mês', FILTERS.ativas.f],
     mes:        ['Abertas no mês', FILTERS.mes.f],
     abertas:    ['Não encerradas', openIn],
-    acumuladas: ['Acumuladas', FILTERS.acumuladas.f],
+    acumuladas: ['Antigas', FILTERS.acumuladas.f],
     aberta:     ['Pendente', (p, m) => openIn(p, m) && p.status === 'aberta'],
     em_analise: ['Em Análise', (p, m) => openIn(p, m) && p.status === 'em_analise'],
     enc:        ['Encerradas no mês', FILTERS.encerradas.f],
@@ -845,7 +845,7 @@
   }
   function situacao(p, m) {
     if (!openIn(p, m)) return [p.status === 'cancelada' ? 'Cancelada' : 'Encerrada', 'e'];
-    if (FILTERS.acumuladas.f(p, m)) return ['Acumulada', 'a'];
+    if (FILTERS.acumuladas.f(p, m)) return ['Antiga', 'a'];
     return p.status === 'em_analise' ? ['Em Análise', 'n'] : ['Pendente', 'p'];
   }
 
@@ -951,7 +951,7 @@ td.ct{padding:0 14mm;vertical-align:top}
     resumo(o, c, items) {
       const cnt = f => items.filter(f).length, aberta = p => openIn(p, o.mes), un = f => new Set(items.map(p => f(p).nome)).size;
       const card = (n, l, cor) => `<div class="sg"><div class="n"${cor ? ` style="color:${cor}"` : ''}>${n}</div><div class="l">${l}</div></div>`;
-      return `<div class="summary-grid">${card(items.length, 'Selecionados')}${card(cnt(p => aberta(p) && p.status !== 'em_analise'), 'Pendentes', c.red)}${card(cnt(p => aberta(p) && p.status === 'em_analise'), 'Em Análise', c.amb)}${card(cnt(p => !aberta(p)), 'Encerradas', c.grn)}${card(cnt(p => FILTERS.acumuladas.f(p, o.mes)), 'Acumuladas', c.red)}${card(un(gConta), 'Contas')}${card(un(gDept), 'Deptos')}${sum(items) ? `<div class="sg tot"><div class="n" style="font-size:1.05rem;color:${c.ac}">${Fmt.money(sum(items))}</div><div class="l">Valor Total</div></div>` : ''}</div>`;
+      return `<div class="summary-grid">${card(items.length, 'Selecionados')}${card(cnt(p => aberta(p) && p.status !== 'em_analise'), 'Pendentes', c.red)}${card(cnt(p => aberta(p) && p.status === 'em_analise'), 'Em Análise', c.amb)}${card(cnt(p => !aberta(p)), 'Encerradas', c.grn)}${card(cnt(p => FILTERS.acumuladas.f(p, o.mes)), 'Antigas', c.red)}${card(un(gConta), 'Contas')}${card(un(gDept), 'Deptos')}${sum(items) ? `<div class="sg tot"><div class="n" style="font-size:1.05rem;color:${c.ac}">${Fmt.money(sum(items))}</div><div class="l">Valor Total</div></div>` : ''}</div>`;
     },
     areas(c, items) {
       return `<div class="sec-title">Distribuição por Área</div><table class="area-table"><thead><tr><th>Área</th><th style="text-align:center">Qtd</th><th style="text-align:right">Valor</th></tr></thead><tbody>${groupBy(items, p => ({ tag: '', nome: p.area || '(sem área)' })).map(a => `<tr><td>${esc(a.nome)}</td><td style="text-align:center">${a.itens.length}</td><td style="text-align:right;color:${c.ac};font-weight:600">${sum(a.itens) ? Fmt.money(sum(a.itens)) : '—'}</td></tr>`).join('')}</tbody></table>`;

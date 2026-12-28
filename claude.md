@@ -1,6 +1,6 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-28 · app **1.12.1** · cache do SW `arf-v1.12.1` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-28 · app **1.12.2** · cache do SW `arf-v1.12.2` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
 
 ## Rodada 1.12.1 (2026-12-28) — janela não fecha ao selecionar texto
 **Pedido (Gama):** ao selecionar o texto de um campo e soltar o mouse fora, a janela fechava e a edição se perdia.
@@ -22,6 +22,7 @@ Atualizado em 2026-12-28 · app **1.12.1** · cache do SW `arf-v1.12.1` · SQL �
 ## Rodada 1.12.0 (2026-12-28) — relatório de pendências igual ao do sistema antigo
 **Pedido (Gama):** relatório e PDF **iguais** aos do `pendencias-contabeis.html`, nítidos e de preferência escuros. Só `pendencias.js` (`PendDoc` monta o documento, `PendRel` é a janela); sem SQL. Uma versão "Para o gerente", com outro formato, foi feita e descartada: ele quer só o modelo do arquivo.
 - **Documento:** CSS e estrutura copiados do arquivo antigo; não mudar o visual sem ele pedir. Fundo escuro por padrão (claro é opção). Configuração salva em `arf_pend_rel` com `v: 2`; o fundo salvo antes disso é ignorado.
+- **1.12.2 (Gama):** a palavra "Acumulada" virou "Antiga" no relatório e na tela (pendência aberta em mês anterior e ainda sem solução). No código o filtro continua `acumuladas`. "Depreciação acumulada" do Imobilizado não mudou.
 - **Só o que foi acrescentado:** nome da loja (no cabeçalho, se filtrada; senão em cada item; no lugar do departamento, quando ele está vazio), "itens" em vez de "items", mensagens com autor e data, e grupo com mais de 8 itens pode continuar na folha seguinte.
 - **PDF:** `@page margin 0` + tabela com `thead/tfoot` repetindo a margem em cada folha. O nome do arquivo vem do `<title>`.
 - **Janela:** prévia ao vivo em iframe com sandbox, seleção por item e por grupo, setas de mês.
