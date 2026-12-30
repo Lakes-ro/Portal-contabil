@@ -1186,13 +1186,16 @@
     const semFoto = scope.filter(n => !n.fiscal_note_url && lsOf(n) !== 'lancada').length;
     const pendAb = pendencies.filter(x => x.status === 'aberta' || x.status === 'em_analise');
     const recent = [...scope].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 8);
-    const go = "App.navigate(X_CONF);return false;".replace('X_CONF', X.canSeeConf() ? "'conferencia'" : "'notas-fiscais'");
+    const go = "App.navigate(X_CONF);return false;".replace('X_CONF', X.canSeeConf() && Areas.can('conferencia') ? "'conferencia'" : "'notas-fiscais'");
     const kpi = (label, val, sub, cls, color) => `<a href="#" onclick="${go}" class="kpi-card ${cls} block"><p class="text-xs text-slate-500 font-semibold uppercase tracking-wide">${label}</p><p class="text-3xl font-black ${color} mt-1">${val}</p><p class="text-xs text-slate-400 mt-1">${sub}</p></a>`;
+    const verNotas = Areas.notas(), verPend = Areas.can('pendencias');
+    const area = t => `<h2 class="text-xs font-bold text-slate-500 uppercase tracking-widest pt-2">${t}</h2>`;
     UI.render(`<div class="p-6 space-y-6 fade-in">
 <div class="flex items-center justify-between flex-wrap gap-3">
   <div><h1 class="text-xl font-bold text-slate-800">Início</h1><p class="text-sm text-slate-500 mt-0.5">Olá, ${esc(S.user.full_name)} · ${Fmt.period(S.period)}</p></div>
-  ${RBAC.can('canCreateNote') ? `<button onclick="ModNotasFiscais.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm text-base px-5 py-3">📷 Lançar nota</button>` : ''}
+  ${verNotas && RBAC.can('canCreateNote') ? `<button onclick="ModNotasFiscais.openNew()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700 shadow-sm text-base px-5 py-3">📷 Lançar nota</button>` : ''}
 </div>
+${!verNotas ? '' : `${area('🧾 Notas e Pagamentos')}
 ${devolv.length && seeAll ? `<a href="#" onclick="${go}" class="block bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800">↩ <b>${devolv.length}</b> nota(s) devolvida(s) aguardando correção. Toque para ver.</a>` : ''}
 ${devolv.length && !seeAll ? `<div class="bg-red-50 border border-red-200 rounded-xl p-4"><p class="text-sm text-red-800 font-semibold mb-2">↩ ${devolv.length} nota(s) devolvida(s) para você corrigir</p><div class="space-y-2">${devolv.map(n => `<div class="bg-white border border-red-100 rounded-lg p-3 flex items-center gap-3 flex-wrap"><div class="flex-1 min-w-0"><p class="text-sm font-medium text-slate-800 truncate">${esc(n.emitter_name)} · ${X.money(n)}</p><p class="text-xs text-red-700">Motivo: ${esc(n.launch_note || '–')}</p></div>${NotaFix.canFix(n) ? `<button onclick="NotaFix.open('${esc(n.id)}')" class="brand-btn bg-red-600 text-white hover:bg-red-700 text-xs">✏️ Corrigir e reenviar</button>` : ''}</div>`).join('')}</div></div>` : ''}
 <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1208,11 +1211,12 @@ ${devolv.length && !seeAll ? `<div class="bg-red-50 border border-red-200 rounde
 <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
   <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100"><h2 class="font-bold text-slate-700 text-sm">${seeAll ? 'Últimas notas' : 'Minhas últimas notas'}</h2><a href="#" onclick="${go}" class="text-xs text-blue-600 hover:underline">Ver todas →</a></div>
   ${recent.length === 0 ? UI.empty('Nenhuma nota lançada ainda', '🧾') : `<div class="divide-y divide-slate-100">${recent.map(n => { const pr = projects.find(x => x.id === n.project_id); return `<div class="px-5 py-3 flex items-center gap-3 hover:bg-slate-50 cursor-pointer" onclick="ModNotasFiscais.openDetail('${esc(n.id)}')"><span class="text-lg" title="${n.fiscal_note_url ? 'Com foto' : 'Sem foto'}">${n.fiscal_note_url ? '📷' : '▫️'}</span><div class="flex-1 min-w-0"><p class="font-medium text-sm text-slate-800 truncate">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400 truncate">${esc(pr?.name || '–')} · ${Fmt.date(n.created_at)}</p></div><div class="text-right"><p class="font-mono text-sm font-bold text-slate-800">${X.money(n)}</p>${lbadge(lsOf(n))}</div></div>`; }).join('')}</div>`}
-</div>
-<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+</div>`}
+${Areas.homeLojas(area)}
+${!verPend ? '' : `<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
   <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100"><h2 class="font-bold text-slate-700 text-sm">Pendências abertas</h2><a href="#" onclick="App.navigate('pendencias');return false;" class="text-xs text-blue-600 hover:underline">Ver todas →</a></div>
   ${pendAb.length === 0 ? UI.empty('Nenhuma pendência aberta', '💬') : `<div class="divide-y divide-slate-100">${pendAb.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5).map(x => `<div class="px-5 py-3 flex items-center gap-3 hover:bg-slate-50 cursor-pointer" onclick="ModPendencias.openThread('${esc(x.id)}')"><div class="w-2 h-2 rounded-full flex-shrink-0 ${x.priority === 'urgente' ? 'bg-red-500' : x.priority === 'alta' ? 'bg-amber-500' : 'bg-blue-400'}"></div><p class="flex-1 min-w-0 text-sm text-slate-700 truncate">${esc(x.subject || '–')}</p><span class="text-xs text-slate-400">${Fmt.date(x.created_at)}</span></div>`).join('')}</div>`}
-</div></div>`);
+</div>`}</div>`);
   };
   if (App.MODULE_MAP.dashboard) App.MODULE_MAP.dashboard.label = 'Início';
 
