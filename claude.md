@@ -1,8 +1,8 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-28 · app **1.13.0** · cache do SW `arf-v1.13.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2026-12-30 · app **1.15.0** · cache do SW `arf-v1.15.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
 
-## Rodada 1.13.0 (2026-12-28) — áreas separadas e telas por cargo
+## Rodada 1.15.0 (2026-12-30) — áreas separadas e telas por cargo
 **Pedido (Gama):** a parte contábil das lojas estava misturada com a de notas; separar os setores, ou pelo menos a visualização. Gerente e subgerente veem somente as lojas marcadas no cadastro do usuário.
 - **`areas.js`** (novo, carregado por último): grupos `notas` (Notas, Conferência, Pix, Contas, Setores) e `lojas` (Lojas, Mapa, Balancete, Rel. de Lojas, Imobilizado, 3D, Tabelas RPA). Início e Pendências ficam fora dos grupos. `Areas.can(tela)` = permissão do papel **e** tela marcada para o cargo. **Tela nova no menu: incluir em `GROUPS`.**
 - **Quadro "Telas por cargo"** em Papéis e Permissões. Grava em `Custom.cfg.screens` (`app_settings`, chave `ui`), sem SQL: `roles_guard` recusa chaves de permissão desconhecidas. `ModPersonalizar.save/reset` preservam a chave.
@@ -11,6 +11,17 @@ Atualizado em 2026-12-28 · app **1.13.0** · cache do SW `arf-v1.13.0` · SQL �
 - **Cargo novo `subgerente`** (igual ao gerente): **`supabase/arf-1.13-subgerente.sql`** (idempotente). Sem ele, criar usuário com esse cargo dá "Papel inválido"; o resto funciona.
 - **Limite:** o quadro organiza a visualização. A proteção dos dados continua nas permissões e no RLS.
 - **Testes:** Playwright no demo com 10 cargos e SQL em pglite. **Não testado:** banco real.
+
+## Rodada 1.14.0 (2026-12-28) — lançamento curto para compras
+**Pedido (Gama):** quem lança, do setor de compras, só tira a foto, informa o setor e a data de emissão, "e pronto".
+- **Quem vê a tela curta** (`X.shortLaunch`): quem lança mas não confere nem aprova (Compras e Caixa). Os demais seguem com o formulário completo.
+- **Automático:** solicitante = quem lançou; competência = mês da emissão; loja só se o usuário estiver ligado a uma única loja.
+- **Nota incompleta** (`X.incomplete`): sem emitente, valor ou loja. `DB.get/getById` devolvem `incompleta: true` e o nome "Nota a completar". No banco os campos ficam nulos.
+- **Completar** (`NotaFix.open(id, true)`): na Conferência, olhando a foto, com "Salvar e marcar Lançada". Aprovar ou marcar como Lançada abre essa janela se faltar dado. Escolha de Claude, ainda não confirmada pelo Gama.
+- **Devolvida:** quem lançou corrige os mesmos três campos (`fix_quick_note`).
+- **Correção junto:** a foto de um lançamento cancelado ia para a nota seguinte.
+- **SQL `supabase/arf-1.14-nota-rapida.sql`** (idempotente): **aplicar antes de publicar**; sem ele compras não consegue lançar.
+- **Testes:** Playwright no demo (computador e celular) e SQL em pglite com esquema simulado. **Não testado:** banco real.
 
 ## Rodada 1.12.3 (2026-12-28) — criar categoria ao lançar nota
 **Pedido (Gama):** o usuário de compras poder criar categorias para lançar.

@@ -1,6 +1,6 @@
 'use strict';
 // ================================================================
-// ARF - areas.js  |  v1.13.0  (carregar por ÚLTIMO)
+// ARF - areas.js  |  v1.15.0  (carregar por ÚLTIMO)
 // Separa o sistema em duas áreas, "Notas e Pagamentos" e "Contábil das Lojas",
 // e decide quais telas cada cargo vê (quadro "Telas por cargo", em Papéis e Permissões).
 // Configuração em Custom.cfg.screens = { cargo: { tela: true|false } } (app_settings, chave "ui"): sem SQL.

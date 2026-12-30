@@ -1,6 +1,6 @@
 'use strict';
 // ================================================================
-// ARF - pendencias.js  |  v1.13.0  (carregar DEPOIS de app.js e extras.js)
+// ARF - pendencias.js  |  v1.15.0  (carregar DEPOIS de app.js e extras.js)
 // Pendências completas: valor, conta/subconta, departamento, área, previsão de encerramento,
 // imagens e arquivos (câmera, Ctrl+V, arrastar) com zoom, filtros por mês, acumuladas,
 // relatório para imprimir/PDF, nomes de contas/departamentos, anotações do mês e
@@ -11,7 +11,7 @@
 // SQL necessário (modo real): supabase/arf-1.10-pendencias.sql e supabase/arf-1.10.1-pend-lojas.sql
 // ================================================================
 (function () {
-  const VERSION = '1.13.0';
+  const VERSION = '1.15.0';
   const SQL_FILE = 'supabase/arf-1.10-pendencias.sql';
   const AREAS = ['Ativo', 'Passivo', 'DRE', 'Fiscal', 'Societário'];
   const OPEN = ['aberta', 'em_analise'];
@@ -166,7 +166,7 @@
     if (t === 'internal_pendencies') return { ...r, data: r.data.filter(canSee) };
     if (!scoped()) return r;
     const mine = myStores();
-    if (SCOPE[t]) return { ...r, data: r.data.filter(x => mine.includes(SCOPE[t](x))) };
+    if (SCOPE[t]) return { ...r, data: r.data.filter(x => mine.includes(SCOPE[t](x)) || (t === 'notes_fiscal' && !x.project_id && x.created_by === S.user.id)) };
     if (t === 'profiles') return { ...r, data: r.data.filter(u => u.id === S.user.id || !UserStores.canLink(u.role) || UserStores.of(u.id).some(x => mine.includes(x))) };
     return r;
   };

@@ -1,12 +1,13 @@
 'use strict';
 // ================================================================
-// ARF - extras.js  |  v1.12.3  (carregar DEPOIS de app.js e info.js)
+// ARF - extras.js  |  v1.14.0  (carregar DEPOIS de app.js e info.js)
 // Lançamento rápido com setor + solicitante · Conferência ("Lançada") · Setores
 // · Usuários (CRUD fácil, delegável) · papel Desenvolvedor · novas permissões
 // · Demo com troca de perfil · Tutorial de primeiro acesso (por usuário + dispositivo).
 // Não altera app.js: estende os módulos existentes em tempo de carga.
 // SQL necessário (modo real): supabase/arf-1.7.sql · Edge Function: manage-user
 // Criar categoria ao lançar nota: supabase/arf-1.12.3-categorias.sql
+// Lançamento curto (foto, setor, emissão) e completar depois: supabase/arf-1.14-nota-rapida.sql
 // ================================================================
 (function () {
   const PRIV = ['admin', 'desenvolvedor'];
@@ -45,7 +46,7 @@
     if (!DEFAULT_ROLES.some(r => r.key === key)) DEFAULT_ROLES.push({ id: 'role-' + key, key, label, description, is_system, permissions });
   };
   addRole('desenvolvedor', 'Desenvolvedor', 'Acesso total e personalização do sistema. Equivalente ao Administrador.', allP(), true);
-  addRole('compras', 'Compras', 'Lança notas informando setor e solicitante.', { canCreateNote: true, canSendPend: true }, false);
+  addRole('compras', 'Compras', 'Lança notas com foto, setor e data de emissão.', { canCreateNote: true, canSendPend: true }, false);
   addRole('tesoureiro_assistente', 'Tesoureiro Assistente', 'Acompanha as notas e o andamento da conferência.', { canViewAllNotes: true, canViewReports: true, canSendPend: true }, false);
   ['tesoureiro', 'contador'].forEach(k => { const r = DEFAULT_ROLES.find(x => x.key === k); if (r) r.permissions.canCheckNotes = true; });
 
@@ -156,6 +157,26 @@
       inp?.classList.toggle('hidden', !on); if (on) inp?.focus();
     },
   };
+  // Lançamento curto: quem só lança (Compras, Caixa) informa foto, setor e data de emissão.
+  // Quem confere ou aprova continua com o formulário completo e completa os dados das notas curtas.
+  X.shortLaunch = () => !RBAC.can('canCheckNotes') && !RBAC.can('canApprove');
+  X.incomplete = n => !n.emitter_name || n.gross_amount == null || !n.project_id;
+  const markNote = n => (n && X.incomplete(n) ? { ...n, incompleta: true, emitter_name: n.emitter_name || 'Nota a completar' } : n);
+  const _dbGet = DB.get.bind(DB), _dbById = DB.getById.bind(DB);
+  DB.get = async t => { const r = await _dbGet(t); return t === 'notes_fiscal' ? { ...r, data: r.data.map(markNote) } : r; };
+  DB.getById = async (t, id) => { const r = await _dbById(t, id); return t === 'notes_fiscal' ? { ...r, data: markNote(r.data) } : r; };
+  X.money = n => (n.gross_amount == null ? 'Valor a completar' : Fmt.money(n.gross_amount));
+  X.docOk = d => {
+    if (d.length === 14) return CnpjTool.valid(d);
+    if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
+    const c = n => { let s = 0; for (let i = 0; i < n; i++) s += d[i] * (n + 1 - i); const r = s * 10 % 11; return r === 10 ? 0 : r; };
+    return c(9) == d[9] && c(10) == d[10];
+  };
+  X.today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  X.issueErr = v => (!v ? 'Informe a data de emissão da nota' : v > X.today() ? 'A data de emissão não pode ser no futuro' : v < '2000-01-01' ? 'Confira o ano da data de emissão' : '');
+  // campos do lançamento curto (também usados por quem lançou para corrigir)
+  X.shortFields = (pf, sectors, selId, issue, need) => `<div><label class="brand-label" for="${pf}-sector">Setor / categoria da compra ${need ? '*' : ''}</label>${X.sectorFields(pf, sectors, selId, 'Selecione…')}</div>
+        <div><label class="brand-label" for="${pf}-issue">Data de emissão *</label><input id="${pf}-issue" type="date" max="${X.today()}" class="brand-input" value="${esc(issue || '')}" /></div>`;
   X.refresh = async () => {
     try { if (['notas-fiscais', 'dashboard', 'conferencia', 'pix'].includes(S.module)) await App.navigate(S.module); } catch (e) { console.warn(e); }
   };
@@ -184,9 +205,21 @@
       if (!RBAC.can('canCreateNote')) { UI.toast('Sem permissão para lançar notas', 'error'); return; }
       const [{ data: projects }, sec, { data: profiles }, me] = await Promise.all([DB.get('projects'), X.sectors(), DB.get('profiles'), X.myProfile()]);
       this._profiles = profiles; this._need = sec.list.some(s => s.is_active !== false);
-      const today = new Date().toISOString().split('T')[0];
+      NotaFoto.file = null;   // foto de um lançamento cancelado não pode ir para a próxima nota
+      const today = X.today();
       const actS = sec.list.filter(s => s.is_active !== false);
       const warn = sec.missing ? '<div class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">Setores indisponíveis: execute <b>supabase/arf-1.7.sql</b>. A nota será lançada sem setor.</div>' : '';
+      this._short = X.shortLaunch();
+      if (this._short) {
+        UI.openModal({
+          title: '⚡ Lançar nota', size: 'max-w-md',
+          body: `<div class="space-y-5" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){QuickNote.save(false)}">${warn}
+        ${NotaFoto.field()}
+        ${X.shortFields('qn', actS, '', '', this._need)}</div>`,
+          footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="QuickNote.save(true)" class="brand-btn border border-brand-800 text-brand-800 hover:bg-brand-50">Lançar e abrir outra</button><button onclick="QuickNote.save(false)" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">Lançar nota</button>`,
+        });
+        return;
+      }
       UI.openModal({
         title: '⚡ Lançar nota', size: 'max-w-2xl',
         body: `<div class="space-y-5" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){QuickNote.save(false)}">${warn}
@@ -237,6 +270,7 @@
     async save(again) {
       if (this._busy) return;
       if (!RBAC.can('canCreateNote')) { UI.toast('Sem permissão', 'error'); return; }
+      if (this._short) return this.saveShort(again);
       const g = id => (document.getElementById(id)?.value || '').trim();
       const gross = parseFloat(document.getElementById('qn-gross')?.value || 0);
       const rq = X.readReq('qn', this._profiles || []), se = X.sectorErr('qn', this._need);
@@ -245,8 +279,7 @@
       if (!g('qn-emitter') || !g('qn-cnpj') || !(gross > 0) || !g('qn-project') || !g('qn-period')) { UI.toast('Preencha emitente, CPF/CNPJ, valor, loja e competência', 'warning'); return; }
       const dg = g('qn-cnpj').replace(/\D/g, '');
       if (!S.demoMode) {
-        const cpf = x => { if (x.length !== 11 || /^(\d)\1+$/.test(x)) return false; const c = n => { let s = 0; for (let i = 0; i < n; i++) s += x[i] * (n + 1 - i); const r = s * 10 % 11; return r === 10 ? 0 : r; }; return c(9) == x[9] && c(10) == x[10]; };
-        if (!(dg.length === 14 ? CnpjTool.valid(dg) : cpf(dg))) { UI.toast('CPF/CNPJ do emitente inválido', 'warning'); return; }
+        if (!X.docOk(dg)) { UI.toast('CPF/CNPJ do emitente inválido', 'warning'); return; }
       }
       this._busy = true;
       try {
@@ -284,9 +317,48 @@
         X.refresh();
       } finally { this._busy = false; }
     },
+    async saveShort(again) {
+      const issue = document.getElementById('qn-issue')?.value || '';
+      const err = !NotaFoto.file ? 'Tire a foto da nota' : X.sectorErr('qn', this._need) || X.issueErr(issue);
+      if (err) { UI.toast(err, 'warning'); return; }
+      this._busy = true;
+      try {
+        let sector, foto;
+        try { sector = await X.resolveSector('qn'); } catch (e) { UI.toast((e.cause ? X.sqlHint(e) : e.message), 'error', 8000); return; }
+        try { foto = await NotaFoto.upload(NotaFoto.file); } catch (e) { UI.toast(NotaFoto.errHint(e), 'error', 8000); return; }
+        const lojas = UserStores.canLink(S.user.role) ? UserStores.of(S.user.id) : [];
+        const row = {
+          project_id: lojas.length === 1 ? lojas[0] : null,   // ligado a uma loja só: já sabemos qual é
+          emitter_name: null, emitter_cnpj: null, emitter_type: null, gross_amount: null,
+          issue_date: issue, competency_period: issue.slice(0, 7) + '-01', status: 'pendente', created_by: S.user.id,
+          sector_id: sector, requester_id: S.user.id, requester_name: S.user.full_name || null, fiscal_note_url: foto,
+        };
+        if (S.demoMode) row.launch_status = 'a_lancar';
+        try { await DB.insert('notes_fiscal', row); }
+        catch (e) {
+          NotaFoto.remove(foto);
+          UI.toast(e?.cause?.code === '23502' || /null value/i.test(e?.cause?.message || '') ? 'O banco ainda não aceita o lançamento curto. Peça ao administrador para executar supabase/arf-1.14-nota-rapida.sql.' : X.sqlHint(e), 'error', 8000);
+          return;
+        }
+        NotaFoto.clear(); App.updateBadges(); X.updateConfBadge();
+        if (again) {
+          document.getElementById('qn-issue').value = '';
+          UI.toast('✅ Nota lançada! Pode lançar a próxima.', 'success', 2500);
+        } else { UI.closeModal(); UI.toast('✅ Nota lançada!', 'success'); }
+        X.refresh();
+      } finally { this._busy = false; }
+    },
   };
   window.QuickNote = QuickNote;
   ModNotasFiscais.openNew = p => QuickNote.open(typeof p === 'string' ? p : '');
+
+  // Nota sem emitente, valor ou loja não pode ser aprovada: abre os dados que faltam
+  const _nfApprove = ModNotasFiscais.approve.bind(ModNotasFiscais);
+  ModNotasFiscais.approve = async function (id) {
+    const { data: n } = await DB.getById('notes_fiscal', id);
+    if (n?.incompleta && RBAC.can('canApprove')) { UI.toast('Complete os dados da nota antes de aprovar', 'info'); return NotaFix.open(id, true); }
+    return _nfApprove(id);
+  };
 
   // ── Origem/conferência dentro da lista e do detalhe das notas ──
   const _nfRender = ModNotasFiscais.render.bind(ModNotasFiscais);
@@ -323,7 +395,7 @@
       <div class="grid grid-cols-2 gap-3"><div><p class="brand-label">Setor</p><p class="text-sm text-slate-700">${esc(sname)}</p></div><div><p class="brand-label">Solicitante</p><p class="text-sm text-slate-700">${esc(rname)}</p></div>
       ${s !== 'a_lancar' && n.checked_at ? `<div><p class="brand-label">Conferido por</p><p class="text-sm text-slate-700">${esc(by || '–')} · ${Fmt.datetime(n.checked_at)}</p></div>` : ''}
       ${n.launch_note ? `<div class="col-span-2"><p class="brand-label">Observação</p><p class="text-sm text-slate-700 whitespace-pre-wrap">${esc(n.launch_note)}</p></div>` : ''}</div>
-      <div class="flex gap-2 flex-wrap mt-3">${can && s !== 'lancada' ? btn('lancada', '✔ Marcar como Lançada', 'bg-emerald-600 text-white hover:bg-emerald-700') : ''}${can && s !== 'em_analise' && s !== 'lancada' ? btn('em_analise', '🔍 Em análise', 'border border-blue-300 text-blue-700 hover:bg-blue-50') : ''}${can && ['a_lancar', 'em_analise'].includes(s) ? btn('devolvida', '↩ Devolver', 'border border-red-300 text-red-600 hover:bg-red-50') : ''}${can && s === 'lancada' ? btn('a_lancar', '↺ Reabrir conferência', 'border border-slate-300 text-slate-600 hover:bg-slate-50') : ''}${n.status !== 'cancelada' && X.canEditOrigin(n) && s !== 'lancada' ? `<button onclick="ModConferencia.editOrigin('${esc(id)}')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 text-xs">✏️ Alterar origem</button>` : ''}${NotaFix.canFix(n) ? `<button onclick="NotaFix.open('${esc(id)}')" class="brand-btn ${s === 'devolvida' ? 'bg-red-600 text-white hover:bg-red-700' : 'border border-slate-300 text-slate-600 hover:bg-slate-50'} text-xs">✏️ ${s === 'devolvida' ? 'Corrigir e reenviar' : 'Corrigir nota'}</button>` : ''}</div></div>`);
+      <div class="flex gap-2 flex-wrap mt-3">${can && s !== 'lancada' ? btn('lancada', '✔ Marcar como Lançada', 'bg-emerald-600 text-white hover:bg-emerald-700') : ''}${can && s !== 'em_analise' && s !== 'lancada' ? btn('em_analise', '🔍 Em análise', 'border border-blue-300 text-blue-700 hover:bg-blue-50') : ''}${can && ['a_lancar', 'em_analise'].includes(s) ? btn('devolvida', '↩ Devolver', 'border border-red-300 text-red-600 hover:bg-red-50') : ''}${can && s === 'lancada' ? btn('a_lancar', '↺ Reabrir conferência', 'border border-slate-300 text-slate-600 hover:bg-slate-50') : ''}${n.status !== 'cancelada' && X.canEditOrigin(n) && s !== 'lancada' ? `<button onclick="ModConferencia.editOrigin('${esc(id)}')" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50 text-xs">✏️ Alterar origem</button>` : ''}${NotaFix.canComplete(n) ? `<button onclick="NotaFix.open('${esc(id)}',true)" class="brand-btn ${n.incompleta ? 'bg-brand-800 text-white hover:bg-brand-700' : 'border border-slate-300 text-slate-600 hover:bg-slate-50'} text-xs">📝 ${n.incompleta ? 'Completar dados' : 'Editar dados'}</button>` : ''}${NotaFix.canFix(n) && !(NotaFix.canComplete(n) && s !== 'devolvida') ? `<button onclick="NotaFix.open('${esc(id)}')" class="brand-btn ${s === 'devolvida' ? 'bg-red-600 text-white hover:bg-red-700' : 'border border-slate-300 text-slate-600 hover:bg-slate-50'} text-xs">✏️ ${s === 'devolvida' ? 'Corrigir e reenviar' : 'Corrigir nota'}</button>` : ''}</div></div>`);
     NotaFoto.fillThumb(n);
   };
 
@@ -386,10 +458,11 @@
         return `<tr><td>${can && s !== 'lancada' ? `<input type="checkbox" class="conf-ck" data-id="${id}" ${this.sel.has(n.id) ? 'checked' : ''} onchange="ModConferencia.pick('${id}',this.checked)"/>` : ''}</td>
         <td><p class="font-semibold text-slate-800 text-sm">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400">${esc(n.fiscal_note_number || '–')} · ${Fmt.date(n.issue_date)}</p>${n.service_description ? `<p class="text-[11px] text-slate-500 mt-0.5 max-w-[240px] truncate" title="${esc(n.service_description)}">📝 ${esc(n.service_description)}</p>` : ''}</td>
         <td class="text-xs text-slate-500">${esc(pr?.name || '–')}</td><td class="text-xs text-slate-600">${esc(sn?.name || '–')}</td><td class="text-xs text-slate-600">${esc(X.requesterName(n, D.profiles) || '–')}</td>
-        <td class="text-right font-mono text-sm font-bold text-emerald-700">${Fmt.money(n.net_amount)}</td><td>${UI.badge(n.status)}</td>
+        <td class="text-right font-mono text-sm font-bold text-emerald-700">${n.incompleta ? '<span class="text-xs font-sans font-semibold text-amber-700">a completar</span>' : Fmt.money(n.net_amount)}</td><td>${UI.badge(n.status)}</td>
         <td>${lbadge(s)}${s !== 'a_lancar' && n.checked_at ? `<p class="text-[11px] text-slate-400 mt-0.5">${esc(by || '')} · ${Fmt.datetime(n.checked_at)}</p>` : ''}${s === 'devolvida' && n.launch_note ? `<p class="text-[11px] text-red-600 mt-0.5 max-w-[200px] truncate" title="${esc(n.launch_note)}">${esc(n.launch_note)}</p>` : ''}</td>
         <td class="text-center"><div class="flex items-center justify-center gap-1 flex-wrap">${n.fiscal_note_url ? `<button onclick="NotaFoto.open('${id}')" class="text-xs px-2 py-1 rounded text-brand-700 hover:bg-brand-50" title="Ver foto da nota">📷</button>` : NotaFix.canPhoto(n) ? `<button onclick="NotaFix.attach('${id}')" class="text-xs px-2 py-1 rounded text-amber-700 hover:bg-amber-50" title="Anexar foto da nota">📷+</button>` : '<span class="text-[10px] text-slate-400" title="Lançada sem foto">sem foto</span>'}<button onclick="ModNotasFiscais.openDetail('${id}')" class="text-xs px-2 py-1 rounded text-slate-600 hover:bg-slate-100" title="Detalhes">👁️</button>
-          ${can && s !== 'lancada' ? `<button onclick="ModConferencia.quick('${id}','lancada')" class="text-xs px-2 py-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold" title="Marcar como Lançada">✔ Lançada</button>` : ''}
+          ${n.incompleta && NotaFix.canComplete(n) ? `<button onclick="NotaFix.open('${id}',true)" class="text-xs px-2 py-1 rounded bg-brand-50 text-brand-800 hover:bg-brand-100 font-semibold" title="Preencher emitente, valor e loja">📝 Completar</button>` : ''}
+          ${can && s !== 'lancada' && !n.incompleta ? `<button onclick="ModConferencia.quick('${id}','lancada')" class="text-xs px-2 py-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold" title="Marcar como Lançada">✔ Lançada</button>` : ''}
           ${can && s === 'a_lancar' ? `<button onclick="ModConferencia.quick('${id}','em_analise')" class="text-xs px-2 py-1 rounded text-blue-700 hover:bg-blue-50" title="Em análise">🔍</button>` : ''}
           ${can && (s === 'a_lancar' || s === 'em_analise') ? `<button onclick="ModConferencia.askReturn('${id}')" class="text-xs px-2 py-1 rounded text-red-600 hover:bg-red-50" title="Devolver">↩</button>` : ''}
           ${can && s === 'lancada' ? `<button onclick="ModConferencia.quick('${id}','a_lancar')" class="text-xs px-2 py-1 rounded text-slate-500 hover:bg-slate-100" title="Reabrir conferência">↺</button>` : ''}</div></td></tr>`;
@@ -402,8 +475,16 @@
       const el = document.getElementById('conf-bulk'); if (!el) return;
       el.innerHTML = this.sel.size ? `<div class="flex items-center gap-3 flex-wrap bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 mb-3"><span class="text-sm text-emerald-800 font-semibold">${this.sel.size} nota(s) selecionada(s)</span><button onclick="ModConferencia.bulkLaunch()" class="brand-btn bg-emerald-600 text-white hover:bg-emerald-700 text-sm">✔ Marcar todas como Lançadas</button></div>` : '';
     },
-    bulkLaunch() { const ids = [...this.sel]; if (!ids.length) return; UI.confirm(`Marcar ${ids.length} nota(s) como Lançada(s)?`, () => this.setLaunch(ids, 'lancada')); },
-    quick(id, st) { return this.setLaunch([id], st); },
+    bulkLaunch() {
+      const all = [...this.sel], ids = all.filter(id => !this.D.notes.find(n => n.id === id)?.incompleta), inc = all.length - ids.length;
+      if (inc) UI.toast(`${inc} nota(s) ainda sem os dados completos: abra cada uma em 📝 Completar.`, 'warning', 7000);
+      if (!ids.length) return;
+      UI.confirm(`Marcar ${ids.length} nota(s) como Lançada(s)?`, () => this.setLaunch(ids, 'lancada'));
+    },
+    async quick(id, st) {
+      if (st === 'lancada' && (await DB.getById('notes_fiscal', id)).data?.incompleta) { UI.toast('Complete os dados da nota para marcar como Lançada', 'info'); return NotaFix.open(id, true); }
+      return this.setLaunch([id], st);
+    },
     askReturn(id) {
       if (!RBAC.can('canCheckNotes')) { UI.toast('Sem permissão', 'error'); return; }
       UI.openModal({ title: '↩ Devolver nota', size: 'max-w-md', body: `<div><label class="brand-label" for="cf-reason">Motivo da devolução *</label><textarea id="cf-reason" class="brand-input h-24 resize-none" maxlength="500" placeholder="Ex: falta anexar o comprovante / setor incorreto"></textarea></div>`,
@@ -459,7 +540,7 @@
       const D = this.D; const rows = this._base(); if (!rows.length) { UI.toast('Nada para exportar', 'warning'); return; }
       const n2 = v => String(round2(v)).replace('.', ','), q = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
       const L = [['Nota', 'Emitente', 'Loja', 'Setor', 'Solicitante', 'Valor', 'Pagamento', 'Conferência', 'Conferido por', 'Conferido em', 'Observação'].join(';')];
-      rows.forEach(n => L.push([q(n.fiscal_note_number), q(n.emitter_name), q(D.projects.find(p => p.id === n.project_id)?.name), q(D.sectors.find(s => s.id === n.sector_id)?.name), q(X.requesterName(n, D.profiles)), n2(n.net_amount), q(STATUS_LABELS[n.status]), q(LAUNCH[lsOf(n)].l), q(D.profiles.find(p => p.id === n.checked_by)?.full_name), n.checked_at || '', q(n.launch_note)].join(';')));
+      rows.forEach(n => L.push([q(n.fiscal_note_number), q(n.emitter_name), q(D.projects.find(p => p.id === n.project_id)?.name), q(D.sectors.find(s => s.id === n.sector_id)?.name), q(X.requesterName(n, D.profiles)), n.incompleta ? '' : n2(n.net_amount), q(STATUS_LABELS[n.status]), q(LAUNCH[lsOf(n)].l), q(D.profiles.find(p => p.id === n.checked_by)?.full_name), n.checked_at || '', q(n.launch_note)].join(';')));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + L.join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = `conferencia-${S.period || 'todos'}.csv`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
@@ -772,7 +853,7 @@
       st.push({ i: '👋', t: `Bem-vindo(a), ${nome}!`, x: `Você entrou como <b>${papel}</b>. Este tour rápido mostra só o que o seu perfil pode fazer. Leva menos de 1 minuto.${S.demoMode ? '<br><br>🧪 <b>Modo demonstração:</b> os dados ficam só neste navegador e você pode trocar de perfil a qualquer momento.' : ''}` });
       if (S.demoMode) st.push({ i: '🧪', t: 'Troque de perfil', x: 'Use este seletor para ver o sistema como <b>Compras</b>, <b>Tesoureiro Assistente</b>, <b>Contador</b>, <b>Desenvolvedor</b> e outros. Cada perfil enxerga menus e botões diferentes.', target: '#demo-role-wrap' });
       st.push({ i: '📅', t: 'Período de competência', x: 'Escolha aqui o mês que você está trabalhando. Notas, pendências e relatórios seguem este período.', target: '#period-selector' });
-      if (c('canCreateNote')) st.push({ i: '⚡', t: 'Lançar uma nota', x: 'Em <b>Notas Fiscais</b>, clique em <b>⚡ Lançar nota</b>. Informe primeiro <b>o setor ou categoria</b> (se não existir, crie na hora) e <b>quem pediu a compra</b> (solicitante); depois emitente, valor e loja. Use <b>Salvar e lançar outra</b> para várias notas seguidas.', target: nav('notas-fiscais') });
+      if (c('canCreateNote')) st.push({ i: '⚡', t: 'Lançar uma nota', x: X.shortLaunch() ? 'Em <b>Notas Fiscais</b>, clique em <b>⚡ Lançar nota</b>. Tire a foto, escolha <b>o setor</b> (se não existir, crie na hora) e informe a <b>data de emissão</b>. Só isso: o resto é preenchido por quem confere.' : 'Em <b>Notas Fiscais</b>, clique em <b>⚡ Lançar nota</b>. Informe primeiro <b>o setor ou categoria</b> (se não existir, crie na hora) e <b>quem pediu a compra</b> (solicitante); depois emitente, valor e loja. Use <b>Salvar e lançar outra</b> para várias notas seguidas.', target: nav('notas-fiscais') });
       if (X.canSeeConf()) st.push({ i: '✔', t: 'Conferência de notas', x: c('canCheckNotes') ? 'Aqui chegam as notas lançadas. Confira cada uma e clique em <b>✔ Lançada</b> (ou <b>Em análise</b> / <b>Devolver</b> com o motivo). Dá para marcar várias de uma vez.' : 'Acompanhe aqui o andamento: quais notas estão <b>a lançar</b>, <b>em análise</b>, <b>lançadas</b> ou <b>devolvidas</b>, por setor. Sua visão é somente leitura.', target: nav('conferencia') });
       if (c('canApprove')) st.push({ i: '🏦', t: 'Aprovar, Pix e conciliar', x: 'Aprove as notas pendentes, gere o <b>Pix</b> (QR Code e copia-e-cola) e registre o pagamento conciliado.', target: nav('pix') });
       if (c('canSendPend')) st.push({ i: '💬', t: 'Pendências internas', x: 'Peça documentos ou esclarecimentos a um colega e acompanhe a conversa até resolver. O número vermelho mostra o que está aberto.', target: nav('pendencias') });
@@ -950,46 +1031,96 @@
   const NotaFix = {
     canFix: n => !!n && n.status === 'pendente' && ['a_lancar', 'devolvida'].includes(lsOf(n)) && (n.created_by === S.user?.id || ['admin', 'desenvolvedor'].includes(S.user?.role)),
     canPhoto: n => !!n && n.status !== 'cancelada' && !n.fiscal_note_url && RBAC.can('canCreateNote') && (RBAC.can('canCheckNotes') || RBAC.can('canApprove') || (n.created_by === S.user?.id && lsOf(n) !== 'lancada')),
+    canComplete: n => !!n && n.status === 'pendente' && lsOf(n) !== 'lancada' && (RBAC.can('canCheckNotes') || RBAC.can('canApprove')),
     hint(e) {
       const m = String(e?.message || e || '');
+      if (/complete_note|fix_quick_note/i.test(m)) return 'Função ausente no banco: execute supabase/arf-1.14-nota-rapida.sql no Supabase.';
       if (/resubmit_note|set_note_photo|function .* does not exist|PGRST202|404/i.test(m)) return 'Função ausente no banco: execute supabase/arf-1.9.1.sql no Supabase.';
       return X.sqlHint(e);
     },
-    async open(id) {
+    // completar = true: quem confere/aprova preenche os dados olhando a foto; senão, quem lançou corrige
+    async open(id, completar = false) {
       const { data: n } = await DB.getById('notes_fiscal', id); if (!n) return;
-      if (!this.canFix(n)) { UI.toast('Esta nota não pode mais ser corrigida aqui.', 'warning'); return; }
+      if (!(completar ? this.canComplete(n) : this.canFix(n))) { UI.toast('Esta nota não pode mais ser corrigida aqui.', 'warning'); return; }
       const { data: projects } = await DB.get('projects');
-      const devolv = lsOf(n) === 'devolvida'; NotaFoto.file = null; this._id = id;
+      const devolv = lsOf(n) === 'devolvida'; NotaFoto.file = null; this._id = id; this._comp = completar;
+      if (!completar && X.shortLaunch()) return this.openShort(n, devolv);
       const projs = projects.filter(p => p.status === 'ativo' || p.id === n.project_id);
+      const quem = completar ? await Promise.all([X.sectors(), DB.get('profiles')]).then(([sec, { data: ps }]) => [sec.list.find(x => x.id === n.sector_id)?.name, ps.find(p => p.id === n.created_by)?.full_name].filter(Boolean).join(' · ')) : '';
+      const conf = completar && RBAC.can('canCheckNotes');
       UI.openModal({
-        title: devolv ? '✏️ Corrigir e reenviar nota' : '✏️ Corrigir nota', size: 'max-w-2xl',
+        title: completar ? (n.incompleta ? '📝 Completar nota' : '📝 Editar dados da nota') : devolv ? '✏️ Corrigir e reenviar nota' : '✏️ Corrigir nota', size: 'max-w-2xl',
         body: `<div class="space-y-4">
           ${devolv ? `<div class="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-800"><b>Motivo da devolução:</b> ${esc(n.launch_note || '–')}</div>` : ''}
-          ${n.fiscal_note_url ? '<p class="text-xs text-slate-500">📷 A nota já tem foto. Envie outra só se quiser trocar.</p>' : ''}
-          ${NotaFoto.field()}
+          ${completar ? `${quem ? `<p class="text-sm text-slate-500">${esc(quem)}</p>` : ''}${NotaFoto.detailBox(n)}` : `${n.fiscal_note_url ? '<p class="text-xs text-slate-500">📷 A nota já tem foto. Envie outra só se quiser trocar.</p>' : ''}
+          ${NotaFoto.field()}`}
           <div class="grid grid-cols-2 gap-4">
-            <div class="col-span-2"><label class="brand-label" for="fx-emitter">Emitente (fornecedor) *</label><input id="fx-emitter" class="brand-input" maxlength="160" value="${esc(n.emitter_name || '')}" /></div>
+            <div class="col-span-2"><label class="brand-label" for="fx-emitter">Emitente (fornecedor) *</label><input id="fx-emitter" class="brand-input" maxlength="160" value="${esc(n.emitter_name === 'Nota a completar' ? '' : n.emitter_name || '')}" /></div>
             <div><label class="brand-label" for="fx-cnpj">CPF / CNPJ *</label><input id="fx-cnpj" class="brand-input font-mono" inputmode="numeric" maxlength="18" value="${esc(n.emitter_cnpj || '')}" /></div>
             <div><label class="brand-label" for="fx-gross">Valor da nota (R$) *</label><input id="fx-gross" type="number" min="0.01" step="0.01" inputmode="decimal" class="brand-input" value="${esc(n.gross_amount ?? '')}" /></div>
             <div><label class="brand-label" for="fx-num">Nº da nota</label><input id="fx-num" class="brand-input" maxlength="60" value="${esc(n.fiscal_note_number || '')}" /></div>
-            <div><label class="brand-label" for="fx-project">Loja *</label><select id="fx-project" class="brand-input">${projs.map(p => `<option value="${esc(p.id)}" ${p.id === n.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+            <div><label class="brand-label" for="fx-project">Loja *</label><select id="fx-project" class="brand-input">${n.project_id ? '' : '<option value="">Selecione…</option>'}${projs.map(p => `<option value="${esc(p.id)}" ${p.id === n.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
             <div class="col-span-2"><label class="brand-label" for="fx-desc">Descrição (o que foi comprado e para quê)</label><textarea id="fx-desc" class="brand-input h-20 resize-y" maxlength="1000">${esc(n.service_description || '')}</textarea></div>
             <div><label class="brand-label" for="fx-period">Competência *</label><input id="fx-period" type="month" class="brand-input" value="${esc((n.competency_period || '').slice(0, 7))}" /></div>
             <div><label class="brand-label" for="fx-issue">Data de emissão</label><input id="fx-issue" type="date" class="brand-input" value="${esc(n.issue_date || '')}" /></div>
           </div>
           <p class="text-xs text-slate-400">Para mudar setor ou solicitante, use “✏️ Alterar origem” no detalhe da nota.</p></div>`,
-        footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="NotaFix.save()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">${devolv ? '↻ Salvar e reenviar' : 'Salvar'}</button>`,
+        footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="NotaFix.save()" class="brand-btn ${conf ? 'border border-brand-800 text-brand-800 hover:bg-brand-50' : 'bg-brand-800 text-white hover:bg-brand-700'}">${devolv && !completar ? '↻ Salvar e reenviar' : 'Salvar'}</button>${conf ? '<button onclick="NotaFix.save(true)" class="brand-btn bg-emerald-600 text-white hover:bg-emerald-700">✔ Salvar e marcar Lançada</button>' : ''}`,
+      });
+      if (completar) NotaFoto.fillThumb(n);
+    },
+    // Correção por quem lança no modo curto: os mesmos três campos
+    async openShort(n, devolv) {
+      const sec = await X.sectors(); this._need = sec.list.some(s => s.is_active !== false);
+      UI.openModal({
+        title: devolv ? '✏️ Corrigir e reenviar nota' : '✏️ Corrigir nota', size: 'max-w-md',
+        body: `<div class="space-y-5">
+          ${devolv ? `<div class="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-800"><b>Motivo da devolução:</b> ${esc(n.launch_note || '–')}</div>` : ''}
+          ${n.fiscal_note_url ? '<p class="text-xs text-slate-500">📷 A nota já tem foto. Envie outra só se quiser trocar.</p>' : ''}
+          ${NotaFoto.field()}
+          ${X.shortFields('fq', sec.list, n.sector_id, n.issue_date, this._need)}</div>`,
+        footer: `<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Cancelar</button><button onclick="NotaFix.saveShort()" class="brand-btn bg-brand-800 text-white hover:bg-brand-700">${devolv ? '↻ Salvar e reenviar' : 'Salvar'}</button>`,
       });
     },
-    async save() {
+    async saveShort() {
       if (this._busy) return;
+      const id = this._id, issue = document.getElementById('fq-issue')?.value || '';
+      const { data: old } = await DB.getById('notes_fiscal', id); if (!old) return;
+      const err = !NotaFoto.file && !old.fiscal_note_url ? 'Tire a foto da nota' : X.sectorErr('fq', this._need) || X.issueErr(issue);
+      if (err) { UI.toast(err, 'warning'); return; }
+      this._busy = true;
+      try {
+        let sector, foto = null;
+        try { sector = await X.resolveSector('fq'); } catch (e) { UI.toast((e.cause ? X.sqlHint(e) : e.message), 'error', 8000); return; }
+        if (NotaFoto.file) { try { foto = await NotaFoto.upload(NotaFoto.file); } catch (e) { UI.toast(NotaFoto.errHint(e), 'error', 8000); return; } }
+        try {
+          if (S.demoMode) {
+            await DB.update('notes_fiscal', id, { sector_id: sector, issue_date: issue, ...(old.incompleta ? { competency_period: issue.slice(0, 7) + '-01' } : {}), ...(foto ? { fiscal_note_url: foto } : {}),
+              launch_status: 'a_lancar', checked_by: null, checked_at: null, launch_note: null });
+          } else {
+            const { error } = await S.sbClient.rpc('fix_quick_note', { p_id: String(id), p_sector: sector, p_issue: issue, p_path: foto });
+            if (error) throw DB._err(error, 'Corrigir nota');
+          }
+        } catch (e) { if (foto) NotaFoto.remove(foto); UI.toast(this.hint(e), 'error', 8000); return; }
+        NotaFoto.clear(); UI.closeModal();
+        UI.toast(lsOf(old) === 'devolvida' ? '✅ Nota corrigida e reenviada para a conferência' : '✅ Nota corrigida', 'success');
+        App.updateBadges(); X.updateConfBadge(); X.refresh();
+      } finally { this._busy = false; }
+    },
+    async save(lancar = false) {
+      if (this._busy) return;
+      const comp = this._comp;
       const id = this._id, g = k => (document.getElementById(k)?.value || '').trim();
       const gross = Math.round(parseFloat(g('fx-gross') || 0) * 100) / 100, dg = g('fx-cnpj').replace(/\D/g, '');
       if (!g('fx-emitter') || !(gross > 0) || !g('fx-project') || !g('fx-period')) { UI.toast('Preencha emitente, valor, loja e competência', 'warning'); return; }
-      if (![11, 14].includes(dg.length)) { UI.toast('CPF/CNPJ do emitente inválido', 'warning'); return; }
+      if (comp && !S.demoMode ? !X.docOk(dg) : ![11, 14].includes(dg.length)) { UI.toast('CPF/CNPJ do emitente inválido', 'warning'); return; }
       const { data: old } = await DB.getById('notes_fiscal', id); if (!old) return;
       this._busy = true;
       try {
+        if (comp && g('fx-num')) {
+          const { data: all } = await DB.get('notes_fiscal'), num = g('fx-num').toLowerCase();
+          if (all.some(x => x.id !== id && x.status !== 'cancelada' && String(x.emitter_cnpj || '').replace(/\D/g, '') === dg && String(x.fiscal_note_number || '').trim().toLowerCase() === num)) { UI.toast('Já existe outra nota com este emitente e número. Confira se não foi lançada duas vezes.', 'warning', 8000); return; }
+        }
         let foto = null;
         if (NotaFoto.file) { try { foto = await NotaFoto.upload(NotaFoto.file); } catch (e) { UI.toast(NotaFoto.errHint(e), 'error', 8000); return; } }
         const f = { emitter_name: g('fx-emitter'), emitter_cnpj: g('fx-cnpj'), gross_amount: gross, fiscal_note_number: g('fx-num') || null,
@@ -997,14 +1128,15 @@
         try {
           if (S.demoMode) {
             await DB.update('notes_fiscal', id, { ...f, emitter_type: dg.length === 11 ? 'pessoa_fisica' : 'simples', net_amount: gross, ...(foto ? { fiscal_note_url: foto } : {}),
-              launch_status: 'a_lancar', checked_by: null, checked_at: null, launch_note: null });
+              ...(comp ? {} : { launch_status: 'a_lancar', checked_by: null, checked_at: null, launch_note: null }) });
           } else {
-            const { error } = await S.sbClient.rpc('resubmit_note', { p_id: String(id), p: { ...f, fiscal_note_url: foto } });
+            const { error } = await S.sbClient.rpc(comp ? 'complete_note' : 'resubmit_note', { p_id: String(id), p: { ...f, fiscal_note_url: foto } });
             if (error) throw DB._err(error, 'Corrigir nota');
           }
         } catch (e) { if (foto) NotaFoto.remove(foto); UI.toast(this.hint(e), 'error', 8000); return; }
         NotaFoto.clear(); UI.closeModal();
-        UI.toast(lsOf(old) === 'devolvida' ? '✅ Nota corrigida e reenviada para a conferência' : '✅ Nota corrigida', 'success');
+        if (comp && lancar === true) { await ModConferencia.setLaunch([id], 'lancada'); return; }
+        UI.toast(comp ? '✅ Dados da nota salvos' : lsOf(old) === 'devolvida' ? '✅ Nota corrigida e reenviada para a conferência' : '✅ Nota corrigida', 'success');
         App.updateBadges(); X.updateConfBadge(); X.refresh();
       } finally { this._busy = false; }
     },
@@ -1032,7 +1164,7 @@
       const seeAll = X.canSeeConf() || RBAC.can('canApprove'), me = S.user.id;
       const list = notes.filter(n => n.status !== 'cancelada' && !n.fiscal_note_url && lsOf(n) !== 'lancada' && (seeAll || n.created_by === me || n.requester_id === me))
         .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-      UI.openModal({ title: '📷 Notas sem foto', size: 'max-w-lg', body: list.length === 0 ? UI.empty('Todas as notas têm foto', '📷') : `<div class="divide-y divide-slate-100">${list.map(n => `<div class="py-3 flex items-center gap-3"><div class="flex-1 min-w-0"><p class="text-sm font-medium text-slate-800 truncate">${esc(n.emitter_name)} · ${Fmt.money(n.gross_amount)}</p><p class="text-xs text-slate-400 truncate">${esc(projects.find(p => p.id === n.project_id)?.name || '–')} · ${Fmt.date(n.created_at)}</p></div>${this.canPhoto(n) ? `<button onclick="NotaFix.attach('${esc(n.id)}')" class="brand-btn bg-amber-600 text-white hover:bg-amber-700 text-xs">📷 Anexar</button>` : ''}</div>`).join('')}</div>`,
+      UI.openModal({ title: '📷 Notas sem foto', size: 'max-w-lg', body: list.length === 0 ? UI.empty('Todas as notas têm foto', '📷') : `<div class="divide-y divide-slate-100">${list.map(n => `<div class="py-3 flex items-center gap-3"><div class="flex-1 min-w-0"><p class="text-sm font-medium text-slate-800 truncate">${esc(n.emitter_name)} · ${X.money(n)}</p><p class="text-xs text-slate-400 truncate">${esc(projects.find(p => p.id === n.project_id)?.name || '–')} · ${Fmt.date(n.created_at)}</p></div>${this.canPhoto(n) ? `<button onclick="NotaFix.attach('${esc(n.id)}')" class="brand-btn bg-amber-600 text-white hover:bg-amber-700 text-xs">📷 Anexar</button>` : ''}</div>`).join('')}</div>`,
         footer: '<button onclick="UI.closeModal()" class="brand-btn border border-slate-300 text-slate-600 hover:bg-slate-50">Fechar</button>' });
     },
   };
@@ -1065,7 +1197,7 @@
 </div>
 ${!verNotas ? '' : `${area('🧾 Notas e Pagamentos')}
 ${devolv.length && seeAll ? `<a href="#" onclick="${go}" class="block bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800">↩ <b>${devolv.length}</b> nota(s) devolvida(s) aguardando correção. Toque para ver.</a>` : ''}
-${devolv.length && !seeAll ? `<div class="bg-red-50 border border-red-200 rounded-xl p-4"><p class="text-sm text-red-800 font-semibold mb-2">↩ ${devolv.length} nota(s) devolvida(s) para você corrigir</p><div class="space-y-2">${devolv.map(n => `<div class="bg-white border border-red-100 rounded-lg p-3 flex items-center gap-3 flex-wrap"><div class="flex-1 min-w-0"><p class="text-sm font-medium text-slate-800 truncate">${esc(n.emitter_name)} · ${Fmt.money(n.gross_amount)}</p><p class="text-xs text-red-700">Motivo: ${esc(n.launch_note || '–')}</p></div>${NotaFix.canFix(n) ? `<button onclick="NotaFix.open('${esc(n.id)}')" class="brand-btn bg-red-600 text-white hover:bg-red-700 text-xs">✏️ Corrigir e reenviar</button>` : ''}</div>`).join('')}</div></div>` : ''}
+${devolv.length && !seeAll ? `<div class="bg-red-50 border border-red-200 rounded-xl p-4"><p class="text-sm text-red-800 font-semibold mb-2">↩ ${devolv.length} nota(s) devolvida(s) para você corrigir</p><div class="space-y-2">${devolv.map(n => `<div class="bg-white border border-red-100 rounded-lg p-3 flex items-center gap-3 flex-wrap"><div class="flex-1 min-w-0"><p class="text-sm font-medium text-slate-800 truncate">${esc(n.emitter_name)} · ${X.money(n)}</p><p class="text-xs text-red-700">Motivo: ${esc(n.launch_note || '–')}</p></div>${NotaFix.canFix(n) ? `<button onclick="NotaFix.open('${esc(n.id)}')" class="brand-btn bg-red-600 text-white hover:bg-red-700 text-xs">✏️ Corrigir e reenviar</button>` : ''}</div>`).join('')}</div></div>` : ''}
 <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
   ${kpi('A lançar', aLancar.length, seeAll ? 'aguardando o lançamento' : 'suas notas na fila', 'kpi-amber', 'text-amber-600')}
   ${kpi('Em análise', analise.length, 'sendo conferidas', 'kpi-blue', 'text-brand-800')}
@@ -1078,7 +1210,7 @@ ${devolv.length && !seeAll ? `<div class="bg-red-50 border border-red-200 rounde
 </div>
 <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
   <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100"><h2 class="font-bold text-slate-700 text-sm">${seeAll ? 'Últimas notas' : 'Minhas últimas notas'}</h2><a href="#" onclick="${go}" class="text-xs text-blue-600 hover:underline">Ver todas →</a></div>
-  ${recent.length === 0 ? UI.empty('Nenhuma nota lançada ainda', '🧾') : `<div class="divide-y divide-slate-100">${recent.map(n => { const pr = projects.find(x => x.id === n.project_id); return `<div class="px-5 py-3 flex items-center gap-3 hover:bg-slate-50 cursor-pointer" onclick="ModNotasFiscais.openDetail('${esc(n.id)}')"><span class="text-lg" title="${n.fiscal_note_url ? 'Com foto' : 'Sem foto'}">${n.fiscal_note_url ? '📷' : '▫️'}</span><div class="flex-1 min-w-0"><p class="font-medium text-sm text-slate-800 truncate">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400 truncate">${esc(pr?.name || '–')} · ${Fmt.date(n.created_at)}</p></div><div class="text-right"><p class="font-mono text-sm font-bold text-slate-800">${Fmt.money(n.gross_amount)}</p>${lbadge(lsOf(n))}</div></div>`; }).join('')}</div>`}
+  ${recent.length === 0 ? UI.empty('Nenhuma nota lançada ainda', '🧾') : `<div class="divide-y divide-slate-100">${recent.map(n => { const pr = projects.find(x => x.id === n.project_id); return `<div class="px-5 py-3 flex items-center gap-3 hover:bg-slate-50 cursor-pointer" onclick="ModNotasFiscais.openDetail('${esc(n.id)}')"><span class="text-lg" title="${n.fiscal_note_url ? 'Com foto' : 'Sem foto'}">${n.fiscal_note_url ? '📷' : '▫️'}</span><div class="flex-1 min-w-0"><p class="font-medium text-sm text-slate-800 truncate">${esc(n.emitter_name)}</p><p class="text-xs text-slate-400 truncate">${esc(pr?.name || '–')} · ${Fmt.date(n.created_at)}</p></div><div class="text-right"><p class="font-mono text-sm font-bold text-slate-800">${X.money(n)}</p>${lbadge(lsOf(n))}</div></div>`; }).join('')}</div>`}
 </div>`}
 ${Areas.homeLojas(area)}
 ${!verPend ? '' : `<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
