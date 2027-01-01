@@ -1,6 +1,16 @@
 # claude.md — ARF Gestão Contábil (estado do projeto)
 
-Atualizado em 2026-12-30 · app **1.15.0** · cache do SW `arf-v1.15.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+Atualizado em 2027-01-01 · app **1.16.0** · cache do SW `arf-v1.16.0` · SQL único **`supabase/arf-1.7.sql`** (idempotente; substitui os antigos `hardening-arf-3…-6`, que se perderam) · Edge Function **`manage-user`** em `supabase/functions/manage-user/index.ts`.
+
+## Rodada 1.16.0 (2027-01-01) — cópia de segurança
+**Pedido (Gama):** um botão que baixa todos os dados do banco num arquivo só, para guardar fora do sistema. Só baixa: **não criar botão de restaurar.**
+- **`copia.js`** (novo): cartão em Configurações, só para Administrador e Desenvolvedor, fora do demo. Pede a senha, baixa `copia-ARF-AAAA-MM-DD-HHMM.json` e mostra os totais. No iPhone aparece "Salvar arquivo".
+- **Quem decide é o banco:** `copia_seguranca()` exige perfil ativo admin/desenvolvedor e login com senha há no máximo 5 minutos (`amr` do token). A tela faz um login separado, só em memória, sem mexer na sessão aberta.
+- **SQL `supabase/arf-1.16-copia.sql`** (idempotente): sem ele o botão avisa que falta rodar o arquivo.
+- **Tabela nova entra sozinha na cópia. Se guardar senha, token ou chave, incluir em `colunas_secretas` ou `tabelas_secretas`** dessa função.
+- **Fica de fora:** segredos, `auth.users` e os arquivos do Storage (só os endereços vão).
+- **Recuperar:** `supabase/manutencao/recuperar-copia.sql`, sempre com o "sim" do Gama.
+- **Limite:** uma chamada só. Se o banco crescer e der tempo esgotado (erro 57014), passar a baixar por tabela.
 
 ## Rodada 1.15.0 (2026-12-30) — áreas separadas e telas por cargo
 **Pedido (Gama):** a parte contábil das lojas estava misturada com a de notas; separar os setores, ou pelo menos a visualização. Gerente e subgerente veem somente as lojas marcadas no cadastro do usuário.
@@ -181,7 +191,7 @@ Novo **`mapa.js`** (carregado depois do `extras.js`; `app.js` intocado) cria a t
 1.4.0 personalização total (`Custom`, `ModPersonalizar`, `-4.sql`) · 1.3.x papéis personalizáveis (`roles`, `ModPapeis`, `-3.sql`) · 1.2.4 auditoria completa (XSS, paginação 1000, integridade NF/Pix `-2.sql`, RBAC, SW network-first).
 
 ## 3. Arquivos
-`index.html` · `app.js` · `info.js` · `extras.js` · `mapa.js` · `imob3d.js` · `pendencias.js` · `vendor/three-arf.min.js` · `sw.js` · `manifest.json` · `vercel.json` · `icons/*` · `vendor/*` · `pendencias-*.html` · `supabase/schema.sql` · `hardening-arf.sql` … `-5.sql` · `create-user.ts` (legado) · `manage-user.ts` · `AUDITORIA.md` · `claude.md`
+`index.html` · `app.js` · `info.js` · `extras.js` · `mapa.js` · `imob3d.js` · `pendencias.js` · `areas.js` · `copia.js` · `vendor/three-arf.min.js` · `sw.js` · `manifest.json` · `vercel.json` · `icons/*` · `vendor/*` · `pendencias-*.html` · `supabase/schema.sql` · `hardening-arf.sql` … `-5.sql` · `create-user.ts` (legado) · `manage-user.ts` · `AUDITORIA.md` · `claude.md`
 
 ## 4. Pendências conhecidas
 - Regras fiscais só no cliente (validar com contador). Tailwind Play CDN em produção (CSP só Report-Only).
